@@ -1,0 +1,6 @@
+// How the page gets online: Cloudflare takes this repository, runs `npm run build` and serves the folder dist/ (Workers, static assets only: there is no server code).
+{
+  "name": "sunset-ride",
+  "compatibility_date": "2026-12-01",
+  "assets": {"directory": "./dist"}
+}

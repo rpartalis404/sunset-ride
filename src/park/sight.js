@@ -1,0 +1,18 @@
+// WHAT STANDS IN THE WAY: trees are taken out where something is built, and a few more where they would hide a landmark from the trail.
+import {SHAPES} from '../world/plants.js';
+export function forester(trees, way) {
+  const cut = {}, gone = {}, n = trees.count, note = (name, i) => { cut[name] = (cut[name] ?? 0) + 1; (gone[name] ??= []).push(i); };
+  /** no trunk within r meters of a place; low = also bushes and reeds */
+  const fell = (x, z, r, name = 'built', low = true) => { for (let i = 0; i < n; i++) if (trees.size[i] && (low || trees.kind[i] < 9) && Math.abs(trees.x[i] - x) < r && Math.abs(trees.z[i] - z) < r && Math.hypot(trees.x[i] - x, trees.z[i] - z) < r) { trees.size[i] = 0; note(name, i); } };
+  /** opens the view from meters s0 to s1 to points in the world, for somebody who rides from s0 to s1 (s1 < s0: on the way back up): every tree gets a mark for each line of sight its crown or trunk stands in; the worst go, at most `most` */
+  const open = (name, s0, s1, points, most = 24, step = 6, pass = .24) => { const E = [], up = s1 < s0 ? -1 : 1; for (let k = 0; k <= Math.abs(s1 - s0); k += step) E.push(way.at(s0 + (k - 5) * up, 0, 2.4)); const total = E.length * points.length, near = []; for (let i = 0; i < n; i++) if (trees.size[i]) { const q = trees.kind[i], S = SHAPES[q], k = trees.size[i]; near.push([i, trees.x[i], trees.z[i], trees.y[i], S.R * k * .86, S.H * k, q]); }
+    const list = near.map(t => { let hit = 0; const [i, x, z, y, r, h, q] = t; for (const e of E) for (const p of points) { const dx = p[0] - e[0], dz = p[2] - e[2], L = dx * dx + dz * dz, u = ((x - e[0]) * dx + (z - e[2]) * dz) / L; if (u < .01 || u > .97) continue; const off = Math.abs((x - e[0]) * dz - (z - e[2]) * dx) / Math.sqrt(L); if (off > r) continue; const at = e[1] + (p[1] - e[1]) * u - y, low = q > 8 ? 0 : h * .30; if (at > h || at < 0) continue; hit += at > low ? 1 : off < .5 ? .5 : 0; } return [hit / total, i]; }).filter(t => t[0] > 0).sort((a, b) => b[0] - a[0]);
+    let down = 0; for (const [share, i] of list) { if (down >= most || share < pass / 10) break; trees.size[i] = 0; down++; note(name, i); } return down; };
+  /** tall reeds right beside the trail would hide the lakes: they go */
+  const reeds = far => { for (let i = 0; i < n; i++) if (trees.size[i] && trees.kind[i] === 11) { const [s, d] = way.near(trees.x[i], trees.z[i]); if (Math.abs(d) < way.half(s) + far) { trees.size[i] = 0; note('reeds beside the trail', i); } } };
+  /** no bushes in a strip beside the trail (a grazed meadow): meters s0 to s1, side d0 to d1 */
+  const graze = (s0, s1, d0, d1, name = 'bushes in the paddock') => { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let s = s0; s <= s1 + 5; s += 5) for (const d of [d0, d1]) { const [x, z] = way.xz(Math.min(s, s1), d); x0 = Math.min(x0, x - 4); x1 = Math.max(x1, x + 4); z0 = Math.min(z0, z - 4); z1 = Math.max(z1, z + 4); } for (let i = 0; i < n; i++) if (trees.size[i] && trees.kind[i] > 8 && trees.x[i] > x0 && trees.x[i] < x1 && trees.z[i] > z0 && trees.z[i] < z1) { const [s, d] = way.near(trees.x[i], trees.z[i]); if (s > s0 && s < s1 && d > d0 && d < d1) { trees.size[i] = 0; note(name, i); } } };
+  /** no plant where f(x, z) says so; low = also bushes and reeds */
+  const clearing = (f, [x0, x1, z0, z1], name, low = true) => { for (let i = 0; i < n; i++) if (trees.size[i] && (low || trees.kind[i] < 9) && trees.x[i] > x0 && trees.x[i] < x1 && trees.z[i] > z0 && trees.z[i] < z1 && f(trees.x[i], trees.z[i], trees.kind[i], i)) { trees.size[i] = 0; note(name, i); } };
+  return {fell, open, reeds, graze, clearing, cut, gone};   // gone: the numbers of the trees that were taken out, by name
+}

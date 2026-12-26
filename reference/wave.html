@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Sunset Ride reference: the wave</title>
+<style>body{margin:0;overflow:hidden;background:#1a1420;color:#ffe3c4;font:16px system-ui,sans-serif}#wait{position:fixed;inset:0;display:grid;place-items:center}#keys{position:fixed;right:14px;bottom:11px;font-size:12px;opacity:.8;text-shadow:0 1px 3px #0009}</style>
+<div id="wait">Building the wave. The first time takes a few seconds.</div>
+<div id="keys">1 beach, 2 shoulder, 3 chase, 4 tube, 5 air. S lets the sun sink.</div>
+<!-- A hollow wave peeling along Ocean Beach at sunset. three 0.188.0; WebGPU only, because compute shaders lay out the water.
+?view=beach|shoulder|chase|tube|air  ?t=seconds freezes  ?height=meters  ?sun=azimuth,height in degrees  ?clean hides the small print  ?manual stops the loop
+shot(t, view) draws that exact moment. agree() returns the largest gap in meters between the drawn and the ridden surface. sink(from, to, seconds) lets the sun go down and returns the longest frame.
+Axes: x toward the beach, y up, z = s along the crest. The break runs toward +s; open sea and sun are at -x. -->
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.tsl.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { Fn, If, float, ivec2, vec2, vec3, vec4, uniform, uniformArray, texture, textureLoad, varying, varyingProperty, attributeArray, instancedArray, instanceIndex, positionGeometry, positionLocal, positionWorld, positionView, normalWorld, normalWorldGeometry, normalView, transformNormalToView, frontFacing, cameraPosition, cameraNear, cameraFar, screenUV, screenSize, uv, hash, select, mix, smoothstep, asinh, dot, cross, normalize, length, exp, max, min, sin, cos, abs, sqrt, pass, mrt, packNormalToRGB, unpackRGBToNormal, sample, builtinAOContext, saturation, perspectiveDepthToViewZ } from 'three/tsl';
+import { ssao } from 'three/addons/tsl/display/SSAONode.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+await new Promise(r => setTimeout(r, 50));   // the browser paints the line above first
+
+// ============ COPY FROM HERE
+// ------ 1. the shape
+// Handed in once per frame through updateWave(): seconds, the height of this wave (m), where its break stands along the crest (m)
+const T = uniform(0), high = uniform(3), curl = uniform(0);
+const DRAW = 5, PACE = 7.5;   // m/s: how fast water is drawn up into the wave, and about how fast the break runs (only ages the foam)
+const TIP = 10;   // which point of a key is the tip of the lip
+// Key shapes, old foam to open shoulder: [wave heights ahead of the break, then x,y of 16 points in hundredths of a wave height]
+const KEYS = [
+ [-70, 370,0, 320,0, 295,0, 278,1, 267,1, 258,2, 251,2, 244,3, 237,3, 230,4, 210,6, 170,8, 70,9, -70,7, -190,4, -320,1],
+ [-30, 360,0, 310,0, 285,1, 268,2, 257,3, 249,5, 243,6, 238,8, 234,9, 230,11, 210,18, 170,23, 70,26, -70,20, -190,10, -320,3],
+ [-14, 350,0, 295,0, 268,1, 251,2, 241,5, 234,8, 230,11, 227,14, 224,17, 221,20, 205,33, 168,42, 70,47, -70,37, -190,18, -320,5],
+ [-7.6, 340,0, 275,0, 245,1, 228,3, 218,6, 212,10, 209,14, 207,18, 205,22, 203,26, 192,42, 162,55, 70,65, -70,52, -190,26, -320,8],
+ [-5.8, 330,0, 250,-1, 190,-2, 135,3, 102,17, 102,36, 118,48, 140,46, 162,27, 178,-3, 193,26, 166,62, 66,84, -80,64, -195,32, -320,9],
+ [-4.2, 320,-1, 220,-3, 100,-5, 24,7, -7,34, -5,64, 17,84, 62,84, 110,50, 140,-6, 160,36, 128,80, 34,106, -100,73, -200,36, -320,10],
+ [-2.6, 310,-2, 195,-5, 85,-5, 15,9, -15,37, -13,69, 11,92, 58,92, 104,56, 130,-5, 144,40, 108,88, 18,115, -110,74, -200,36, -320,10],
+ [-1.8, 310,-3, 188,-6, 82,-5, 15,9, -14,36, -13,67, 9,91, 48,96, 86,73, 112,35, 118,63, 84,102, -2,113, -120,71, -200,36, -320,10],
+ [-1, 310,-3, 185,-6, 82,-5, 17,10, -11,36, -12,65, 5,88, 34,98, 63,90, 86,69, 87,88, 52,112, -25,107, -125,68, -200,36, -320,10],
+ [-.2, 310,-3, 185,-6, 84,-4, 21,11, -5,36, -7,64, 3,84, 20,96, 36,100, 55,93, 50,104, 20,115, -45,101, -130,65, -200,36, -320,10],
+ [.6, 320,-3, 185,-5, 88,-2, 29,13, 5,37, 0,63, 3,82, 10,94, 18,101, 27,103, 17,111, -8,112, -58,96, -130,64, -200,35, -320,10],
+ [1.6, 320,-3, 190,-5, 97,0, 43,16, 20,39, 11,63, 8,81, 7,93, 7,100, 5,105, -8,107, -28,103, -66,90, -130,63, -200,34, -320,10],
+ [3.6, 330,-2, 200,-3, 112,3, 64,20, 42,41, 28,61, 18,76, 11,86, 6,92, 0,95, -11,96, -29,93, -65,83, -125,60, -200,32, -320,9],
+ [7, 340,-1, 220,0, 136,7, 90,22, 63,39, 43,55, 27,66, 16,73, 8,77, 0,79, -11,80, -28,78, -62,71, -120,54, -200,29, -320,8],
+ [14, 350,0, 240,2, 160,9, 108,21, 76,33, 50,43, 30,49, 17,53, 8,55, 0,56, -12,57, -30,56, -62,52, -115,41, -195,23, -320,6],
+ [45, 360,0, 260,2, 180,6, 125,13, 86,20, 55,26, 32,29, 18,31, 8,32, 0,33, -12,33, -30,33, -60,31, -110,25, -190,14, -320,4],
+];
+const clampJ = (x, a, b) => Math.min(b, Math.max(a, x)), ease = (a, b, x) => { x = clampJ((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+// table rows are packed around the break, where the shape changes fastest
+const NK = 96, NU = 128, warp = a => Math.asinh((a + 1.5) / 2), LO = warp(-70), SC = (NK - 1) / (warp(45) - LO), rowOf = a => (warp(a) - LO) * SC;
+const TABLE = new Float32Array(NK * NU * 4);   // x, y, distance along the skin, crest height
+{
+  const keys = KEYS.map(([, ...p]) => [500, 0, ...p, -500, 0].map(v => v / 100)), w = KEYS.map(k => warp(k[0])), P = keys[0].length / 2, last = keys.length - 1;
+  const curve = (a, b, c, d, f) => .5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f * f + (3 * b - a - 3 * c + d) * f * f * f);
+  for (let r = 0; r < NK; r++) {
+    const x = LO + r / SC; let k = 0; while (k < last - 1 && x > w[k + 1]) k++;
+    const f = clampJ((x - w[k]) / (w[k + 1] - w[k]), 0, 1), K = i => keys[clampJ(i, 0, last)], now = K(k).map((b, n) => curve(K(k - 1)[n], b, K(k + 1)[n], K(k + 2)[n], f));
+    const row = []; let q = 0, crest = 0;
+    for (let j = 0; j < NU; j++) {   // a smooth curve, broken at the tip so the lip stays sharp
+      const v = j / (NU - 1) * (P - 1), i = Math.min(P - 2, Math.floor(v));
+      const [X, Y] = [0, 1].map(c => { const p = n => now[n * 2 + c], a = p(i), b = p(i + 1); return curve(i === TIP || !i ? 2 * a - b : p(i - 1), a, b, i === TIP - 1 || i === P - 2 ? 2 * b - a : p(i + 2), v - i); });
+      if (j) q += Math.hypot(X - row[j - 1][0], Y - row[j - 1][1]); row.push([X, Y, q]); crest = Math.max(crest, Y);
+    }
+    row.forEach(([X, Y, l], j) => TABLE.set([X, Y, l - 5 + (10 - q) * ease(.52, .74, j / (NU - 1)), crest], (r * NU + j) * 4));   // every row's distance runs from -5 to 5, so foam lines up along the wave
+  }
+}
+const SPLINE = [[1, -3, 3, -1], [4, 0, -6, 3], [1, 3, 3, -3], [0, 0, 0, 1]];   // cubic B-spline weights: smooth normals out of a coarse table
+function cell(r, u) {
+  const y = clampJ(r, 0, NK - 1), x = clampJ(u, 0, 1) * (NU - 1), j = Math.floor(y), i = Math.floor(x), w = f => SPLINE.map(([a, b, c, d]) => (a + f * (b + f * (c + f * d))) / 6), wy = w(y - j), wx = w(x - i), o = [0, 0, 0, 0];
+  for (let m = 0; m < 4; m++) for (let n = 0; n < 4; n++) { const k = (clampJ(j + m - 1, 0, NK - 1) * NU + clampJ(i + n - 1, 0, NU - 1)) * 4; for (let c = 0; c < 4; c++) o[c] += TABLE[k + c] * wy[m] * wx[n]; }
+  return o;
+}
+// The break changes speed with the rider, and spray in the air was thrown where the break was then: its last three seconds are kept
+const PAST = 32, past = uniformArray(new Array(PAST).fill(0), 'float'); let path = [];   // path: [seconds, meters], newest first
+function curlAt(t) { let i = 0; while (i < path.length - 2 && path[i + 1][0] > t) i++; const [a, x] = path[i], [b, y] = path[i + 1]; return y + (x - y) * (t - b) / (a - b); }
+function moveBreak(t, at) {
+  const [t0, x0] = path[0] ?? [Infinity, 0];
+  if (t < t0 || t > t0 + .5 || Math.abs(at - x0) > 9) path = [[t, at], [t - 9, at - 9 * PACE]];   // the first frame, or another wave
+  else if (t > t0) { path.unshift([t, at]); while (path.length > 2 && path[path.length - 2][0] < t - 4) path.pop(); }
+  T.value = t; curl.value = at; for (let i = 0; i < PAST; i++) past.array[i] = curlAt(t - i * .1);
+}
+/** Distance ahead of the break in wave heights. The sines make the lip throw in uneven sections, as over a sandbar. */
+const ahead = (s, c = curl.value) => (s - c + 1.3 * Math.sin(s * .11) + .6 * Math.sin(s * .31 + 1)) / high.value;
+const CHOP = [[.055, .55, .21, 1.1], [.035, .9, -.62, 1.7], [.022, -.4, 1.27, 2.1]];   // height, then phase per meter in x, per meter in s, per second
+/** Open water: swell lines marching in behind the wave, and chop sliding under it. */
+function sea(x, s, t) {
+  const far = ease(-16, -58, x) * ease(-900, -300, x), p = .5 + .5 * Math.cos(x * .092 + .9 * Math.sin(s * .012) + 1.1);
+  return far * (p ** 3 * (1.35 + .5 * Math.sin(s * .021 + x * .013)) - .25) + (1 - .8 * ease(16, 30, x)) * CHOP.reduce((h, [a, kx, ks, w]) => h + a * Math.sin((x + DRAW * t) * kx + s * ks + t * w), 0);
+}
+const run = u => 30 * (Math.exp(2.6 * Math.max(-u, 0)) - 1) - 14 * (Math.exp(5.6 * Math.max(u - 1, 0)) - 1);   // past its ends the profile stretches on: in to the beach, out to the horizon
+/** THE surface, for the board and everything else that is not drawn. s = meters along the crest. u = 0 flat water in front, .3 mid face, .59 tip of the lip, 1 behind the wave; below 0 the beach, above 1 the open sea.
+ *  Returns [toward the beach, up, along the crest, distance along the skin]. */
+function wave(s, u, t = T.value, c = curlAt(t)) {
+  const a = ahead(s, c), [x, y, q] = cell(rowOf(a), u), h = high.value * (1 + .05 * Math.sin(s * .047) + .03 * Math.sin(s * .13 + 2)) * (1 - .9 * ease(20, 110, a)), X = x * h + run(u);
+  return [X, y * h + sea(X, s, t) * (1 - .85 * ease(.03, .3, y)), s, q * h - run(u)];
+}
+
+// ------ the same for the GPU, line by line, from the same numbers
+const sq = x => x.mul(x);   // sq, because pow() of a negative number is undefined on the GPU
+const fade = (a, b, x) => a < b ? smoothstep(a, b, x) : smoothstep(b, a, x).oneMinus();   // 0 at a, 1 at b, in either direction
+const tableTex = new THREE.DataTexture(TABLE, NU, NK, THREE.RGBAFormat, THREE.FloatType); tableTex.needsUpdate = true;
+const cellG = Fn(([r, u]) => {
+  const y = r.clamp(0, NK - 1).toVar(), x = u.clamp(0, 1).mul(NU - 1).toVar(), j = y.floor().toInt().toVar(), i = x.floor().toInt().toVar(), sum = vec4(0).toVar();
+  const w = f => SPLINE.map(([a, b, c, d]) => f.mul(d).add(c).mul(f).add(b).mul(f).add(a).div(6).toVar()), wy = w(y.fract().toVar()), wx = w(x.fract().toVar());
+  for (let m = 0; m < 4; m++) for (let n = 0; n < 4; n++) sum.addAssign(textureLoad(tableTex, ivec2(i.add(n - 1).clamp(0, NU - 1), j.add(m - 1).clamp(0, NK - 1))).mul(wx[n]).mul(wy[m]));
+  return sum;
+});
+const rowG = a => asinh(a.add(1.5).div(2)).sub(LO).mul(SC);
+const aheadG = (s, c = curl) => s.sub(c).add(sin(s.mul(.11)).mul(1.3)).add(sin(s.mul(.31).add(1)).mul(.6)).div(high);
+const curlG = t => { const x = T.sub(t).mul(10).clamp(0, PAST - 1.01).toVar(), i = x.floor().toInt().toVar(); return mix(past.element(i), past.element(i.add(1)), x.fract()); };
+const seaG = Fn(([x, s, t]) => {
+  const far = fade(-16, -58, x).mul(fade(-900, -300, x)), p = cos(x.mul(.092).add(sin(s.mul(.012)).mul(.9)).add(1.1)).mul(.5).add(.5).toVar();
+  const chop = CHOP.reduce((h, [a, kx, ks, w]) => h.add(sin(x.add(t.mul(DRAW)).mul(kx).add(s.mul(ks)).add(t.mul(w))).mul(a)), float(0));
+  return far.mul(p.mul(p).mul(p).mul(sin(s.mul(.021).add(x.mul(.013))).mul(.5).add(1.35)).sub(.25)).add(fade(16, 30, x).mul(-.8).add(1).mul(chop));
+});
+const waveG = Fn(([s, u, t, c]) => {
+  const a = aheadG(s, c).toVar(), p = cellG(rowG(a), u).toVar(), run = exp(max(u.negate(), 0).mul(2.6)).sub(1).mul(30).sub(exp(max(u.sub(1), 0).mul(5.6)).sub(1).mul(14)).toVar();
+  const h = sin(s.mul(.047)).mul(.05).add(sin(s.mul(.13).add(2)).mul(.03)).add(1).mul(high).mul(fade(20, 110, a).mul(-.9).add(1)).toVar(), x = p.x.mul(h).add(run).toVar();
+  return vec4(x, p.y.mul(h).add(seaG(x, s, t).mul(fade(.03, .3, p.y).mul(-.85).add(1))), s, p.z.mul(h).sub(run));
+}, { s: 'float', u: 'float', t: 'float', c: 'float', return: 'vec4' });
+
+// ------ 2. three baked textures, 512 x 512: noise, its slopes, and an atlas of 16 spray sprites
+const rnd = (a => () => { a = Math.imul(a ^ a >>> 15, a | 1); a ^= a + Math.imul(a ^ a >>> 7, a | 61); return ((a ^ a >>> 14) >>> 0) / 4294967296; })(20260922);
+function bakeTextures() {
+  const n = 512, wrap = (i, m) => (i % m + m) % m, soft = f => f * f * f * (f * (f * 6 - 15) + 10), lerp = (a, b, f) => a + (b - a) * f;
+  const perlin = m => {
+    const g = Float32Array.from({ length: m * m }, () => rnd() * 6.2832), G = (i, j, x, y) => { const a = g[wrap(j, m) * m + wrap(i, m)]; return Math.cos(a) * x + Math.sin(a) * y; };
+    return (x, y) => { x *= m; y *= m; const i = Math.floor(x), j = Math.floor(y), f = x - i, h = y - j, s = soft(f), t = soft(h); return lerp(lerp(G(i, j, f, h), G(i + 1, j, f - 1, h), s), lerp(G(i, j + 1, f, h - 1), G(i + 1, j + 1, f - 1, h - 1), s), t); };
+  };
+  const fbm = (gain, ...sizes) => { const g = sizes.map(perlin); return (x, y) => { let a = 1, s = 0; for (const f of g) { s += a * f(x, y); a *= gain; } return s; }; };
+  const cells = (m, wall) => {   // distance to the nearest of m x m points; with wall, the gap to the second nearest: zero between cells, where foam lace runs
+    const p = Array.from({ length: m * m }, () => [rnd(), rnd(), .62 + .75 * rnd()]);
+    return (x, y) => { x *= m; y *= m; const i = Math.floor(x), j = Math.floor(y); let d = 9, e = 9; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const c = p[wrap(j + b, m) * m + wrap(i + a, m)], r = Math.hypot(i + a + c[0] - x, j + b + c[1] - y) / c[2]; if (r < d) { e = d; d = r; } else if (r < e) e = r; } return wall ? e - d : d; };
+  };
+  const ripple = fbm(.6, 7, 13, 27, 53, 101), patch = fbm(.55, 4, 9, 19, 41), wA = fbm(.5, 8, 19, 41), wB = fbm(.5, 8, 19, 41), c1 = cells(8, 1), c2 = cells(17, 1), c3 = cells(41, 1), b1 = cells(6), b2 = cells(15), b3 = cells(37), puff = d => Math.sqrt(Math.max(0, 1 - d * d * .8));
+  const f = [0, 1, 2, 3].map(() => new Float32Array(n * n));   // r rounded lumps, g ripples, b foam lace, a large patches
+  for (let y = 0, k = 0; y < n; y++) for (let x = 0; x < n; x++, k++) {
+    const u = x / n, v = y / n, W = wA(u, v), p = u + W * .05, q = v + wB(u, v) * .05;
+    f[0][k] = .56 * puff(b1(p, q)) + .29 * puff(b2(p, q)) + .15 * puff(b3(u, v)); f[1][k] = ripple(u, v); f[3][k] = patch(u, v);
+    f[2][k] = -Math.min(c1(p, q) + .1, c2(p, q) * 1.25 + .16 + W * .25, c3(p, q) * 1.6 + .34 + W * .5) + .1 * f[1][k];
+  }
+  // lace and patches are ranked, so "cover" below is the share of water under foam; the others are stretched to 0..1
+  f.forEach((g, c) => {
+    const o = Float32Array.from(g).sort(), N = n * n, lo = o[N * .004 | 0], hi = o[N * .996 | 0], a = o[0], z = o[N - 1], lut = [];
+    for (let k = 0, i = 0; k <= 4096; k++) { while (i < N - 1 && o[i] < a + (z - a) * k / 4096) i++; lut[k] = i / N; }
+    for (let k = 0; k < N; k++) g[k] = c < 2 ? clampJ((g[k] - lo) / (hi - lo), 0, 1) : lut[(g[k] - a) / (z - a) * 4096 | 0];
+  });
+  const A = new Uint8Array(n * n * 4), S = new Uint8Array(n * n * 4), slope = (g, x, y, k) => [[1, 0], [0, 1]].map(([i, j]) => clampJ(.5 + (g[wrap(y + j, n) * n + wrap(x + i, n)] - g[wrap(y - j, n) * n + wrap(x - i, n)]) * k, 0, 1) * 255);
+  for (let y = 0, k = 0; y < n; y++) for (let x = 0; x < n; x++, k += 4) { A.set(f.map(g => g[k / 4] * 255), k); S.set([...slope(f[1], x, y, 4), ...slope(f[0], x, y, 2)], k); }
+  // sprites: rg = bump normal, b = thickness. Rows: billows, torn billows, wisps, clusters of droplets
+  const t = 128, D = new Uint8Array(n * n * 4).fill(128);   // below: blobs, spread, smallest, range, crispness, thickness, tearing
+  [[120, .6, .06, .24, 7, .9, .35], [170, .76, .025, .16, 9, 1.5, .7], [0], [80, .86, .01, .012, 0, 1.6, 0]].forEach(([count, spread, least, range, crisp, thick, tear], row) => {
+    for (let col = 0; col < 4; col++) {
+      const [W, K, X, Y] = f.map(() => new Float32Array(t * t)), long = row === 3 ? 2.6 : 1, px = v => clampJ(Math.round((v * .5 + .5) * t), 0, t);
+      for (let i = 0; i < count; i++) {
+        const a = rnd() * 6.2832, q = Math.sqrt(rnd()), r = least + range * rnd() * (row < 2 ? 1.1 - q : 1), cx = Math.cos(a) * q * spread, cy = Math.sin(a) * q * spread, cz = Math.sqrt(1 - q * q) * spread * rnd();
+        for (let y = px(cy - r * long); y < px(cy + r * long); y++) for (let x = px(cx - r); x < px(cx + r); x++) {
+          const dx = ((x + .5) / t * 2 - 1 - cx) / r, dy = ((y + .5) / t * 2 - 1 - cy) / r / long, h = 1 - dx * dx - dy * dy; if (h <= 0) continue;
+          const k = y * t + x, e = h * Math.exp(crisp * (cz + r * Math.sqrt(h))); W[k] += h; K[k] += e; X[k] += dx * e; Y[k] += dy * e;
+        }
+      }
+      for (let y = 0, k = 0; y < t; y++) for (let x = 0; x < t; x++, k++) {
+        const o = (row * t + y) * n + col * t + x, R = Math.hypot(x / t * 2 - 1, y / t * 2 - 1), core = Math.max(0, 1 - R), rag = 1 - tear + tear * ease(.15, .75, f[0][o] * .35 + f[1][o] * .65);
+        const w = row === 2 ? 3 * ease(.35, 1, f[1][o] * .45 + f[3][o] * .32 + core * .3) * core ** 1.3 : W[k] * thick * rag;
+        D.set([128 + X[k] / (K[k] || 1) * 125, 128 + Y[k] / (K[k] || 1) * 125, (1 - Math.exp(-w)) * ease(1, .7, R) * 255, 255], o * 4);
+      }
+    }
+  });
+  return [A, S, D];
+}
+const [noiseTex, slopeTex, spriteTex] = bakeTextures().map((d, i) => { const t = new THREE.DataTexture(d, 512, 512); if (i < 2) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; } t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = t.needsUpdate = true; return t; });
+const noise = p => texture(noiseTex, p), slopes = p => texture(slopeTex, p).sub(.5), hex = h => vec3(...new THREE.Color(h).toArray());
+
+// ------ 3. the evening. street.html has the same sky rows: a game needs one table for both
+const DISC = 1.25, sun = uniform(new THREE.Vector3(-1, .1, 0)), col = () => uniform(new THREE.Color(0));   // radius of the sun in degrees
+// Height of the sun's upper edge in degrees (0: it is gone). Sky from the horizon up, five colors toward the sun, five away; clouds: shaded side away and toward, lit side likewise. Then the glow around the sun, sunlight on the water, light of the sky
+const EVENING = [
+  [5, [0xffbe5a, 0xff9f58, 0xee8070, 0xa87bb0, 0x5a69b6, 0xb487a6, 0xc48eae, 0xa686bd, 0x7a7dc0, 0x4a5cab, 0xa06f9c, 0xd98a94, 0xe5a0b4, 0xffd690], [.30, .40, .16], [1, .58, .25], [1, 1, 1]],
+  [2.5, [0xffa045, 0xfc7c48, 0xdc6468, 0x9068a6, 0x4754a4, 0x98739e, 0xb67da2, 0x9273b0, 0x666bb0, 0x3a4a96, 0x845f94, 0xc06a80, 0xd58aa6, 0xffb072], [.30, .28, .08], [1, .43, .15], [.92, .88, .96]],
+  [0, [0xff8038, 0xec6048, 0xb5506e, 0x674e92, 0x31407f, 0x66598d, 0x85669a, 0x6d5f9e, 0x4b5596, 0x293a78, 0x584a80, 0x94507c, 0xa8638f, 0xff7a60], [.12, .07, .02], [1, .25, .08], [.66, .62, .80]],
+  [-3, [0xe07448, 0xb35a74, 0x74509a, 0x47509a, 0x25377a, 0x4e5491, 0x5a5a9a, 0x4c5695, 0x384a8a, 0x223472, 0x33356a, 0x4c3c70, 0x5d4a80, 0xb0567a], [0, 0, 0], [1, .25, .08], [.34, .36, .55]],
+];
+const TINT = EVENING[0][1].map(col), HALO = col(), SUNLIGHT = col(), SKY = col(), GLOW = col(), SKYLIGHT = SKY.mul(hex(0xc0c0e2)), SHADE = SKY.mul(hex(0x666a98));
+/** Degrees. azimuth: 0 is straight out to sea, positive toward the open shoulder. elevation: middle of the sun, below 0 after sunset. Costs nothing: call it every frame. */
+function setSun(azimuth, elevation) {
+  const A = azimuth * Math.PI / 180, E = elevation * Math.PI / 180, at = elevation + DISC; sun.value.set(-Math.cos(A) * Math.cos(E), Math.sin(E), Math.sin(A) * Math.cos(E));
+  let i = 0; while (i < EVENING.length - 2 && at < EVENING[i + 1][0]) i++;
+  const [a, b] = [EVENING[i], EVENING[i + 1]], k = clampJ((a[0] - at) / (a[0] - b[0]), 0, 1), other = new THREE.Color(), put = (u, n) => u.value.setRGB(...a[n].map((x, c) => x + (b[n][c] - x) * k));
+  TINT.forEach((u, n) => u.value.set(a[1][n]).lerp(other.set(b[1][n]), k)); put(HALO, 2); put(SUNLIGHT, 3); put(SKY, 4); const up = ease(0, 2 * DISC, at), { r, g, b: blue } = SUNLIGHT.value.multiplyScalar(up);   // sunlight goes as the disc sinks into the sea
+  GLOW.value.setRGB(r * .68, g * 1.03, blue * 1.8).add(other.copy(SKY.value).multiplyScalar(.13 - .13 * up));   // light that goes through the wave: the sun's, later that of the whole sky
+}
+const skyG = Fn(([d]) => {   // one function of direction for background, reflections and haze, so they always agree
+  const h = d.y.max(0).toVar(), toward = dot(normalize(d.xz), normalize(sun.xz)).mul(.5).add(.5).clamp(0, 1).pow(1.6).toVar(), m = dot(d, sun).max(0).toVar();   // clamp first: pow(-0.0001) is a black pixel
+  const E = [0, .045, .13, .32, .75], ramp = n => TINT.slice(n + 1, n + 5).reduce((mixed, x, i) => mix(mixed, x, smoothstep(E[i], E[i + 1], h)), TINT[n]);
+  return mix(ramp(5), ramp(0), toward).add(HALO.mul(m.pow(9).mul(.16).add(m.pow(90).mul(.45)).add(m.pow(900).mul(.9))));
+}, { d: 'vec3', return: 'vec3' });
+/** Background only: adds long cloud streaks lit from below, and the sun itself. */
+const skyFull = d => {
+  const m = dot(d, sun).max(0).toVar(), toSun = normalize(sun.xz), puffs = q => noise(q).a.mul(.55).add(noise(q.mul(vec2(2.3, 3.1)).add(.37)).a.mul(.3)).add(noise(q.mul(vec2(6.1, 7.3)).add(.71)).a.mul(.15));
+  const layer = (c, q, off, lo, hi, dim, lit) => { const n = puffs(q).toVar(), under = n.sub(puffs(q.sub(toSun.mul(off)))).mul(2).add(.5).clamp(0, 1); return mix(c, mix(mix(TINT[10], TINT[11], m), mix(TINT[12], TINT[13].mul(1.1), lit), under).mul(dim), smoothstep(lo, hi, n)); };
+  const upper = layer(skyG(d), d.xz.div(d.y.add(.13)).mul(vec2(.055, .15)), .03, .5, .8, 1, m.pow(2));
+  const bars = layer(upper, d.xz.div(d.y.add(.05)).mul(vec2(.016, .034)).add(.2), .05, .52, .72, vec3(.87, .8, .75), m.pow(3));   // low banks, seen edge on
+  const disc = fade(Math.cos(DISC * .0181), Math.cos(DISC * .0168), dot(d, sun)).mul(vec3(1, .8, .5)).mul(14);
+  return mix(mix(skyG(d), upper, fade(.015, .12, d.y).mul(fade(.75, .25, d.y)).mul(.8)), bars, fade(.004, .02, d.y).mul(fade(.17, .06, d.y)).mul(.75)).add(disc);
+};
+/** Haze: far things take the color of the sky just above the horizon behind them. */
+const hazy = (c, d, dist) => mix(c, skyG(vec3(normalize(d.xz), 0).xzy), max(exp(dist.mul(-.0011)).oneMinus(), fade(500, 1700, dist)));
+
+// ------ 4. light in the water: a table that slides along with the wave, no shadow map. All in wave heights, so it serves waves of every height
+const LU = 112, MURK = 1.92, light = new Uint16Array(NK * LU * 4), half = THREE.DataUtils.toHalfFloat;   // MURK: how fast green light dies in the water, per wave height
+const lightTex = new THREE.DataTexture(light, LU, NK, THREE.RGBAFormat, THREE.HalfFloatType); lightTex.minFilter = lightTex.magFilter = THREE.LinearFilter;
+const NX = 200, floor = new Float32Array(NK * NX * 3).fill(1e3), layers = new Uint8Array(NK * NX), spots = new Float32Array(NK * LU * 3);   // each column of water: its surface, and the underside and top of a lip above it
+const ROW = Int16Array.from({ length: 1800 }, (_, i) => Math.round(clampJ(rowOf(i / 20 - 45), 0, NK - 1)));
+/** Wave heights of water along a ray. The steps grow, because far water needs less care. */
+function waterAlong(x, y, z, [dx, dy, dz], step, grow, steps) {
+  let l = step / 2, wet = 0;
+  for (let n = 0; n < steps; n++) {
+    const Y = y + dy * l; if (Y > 1.25) break;
+    const i = Math.round((x + dx * l + 7) / .07), k = ROW[clampJ((z + dz * l + 45) * 20 | 0, 0, 1799)] * NX + i;
+    if (i < 0 || i >= NX ? Y < 0 : Y < floor[k * 3] || layers[k] === 3 && Y > floor[k * 3 + 1] && Y < floor[k * 3 + 2]) wet += step;
+    l += step / 2; step *= grow; l += step / 2;
+  }
+  return wet;
+}
+{   // done once, as no sun changes it: the columns, and for each point its place and the open sky it sees (g = how much, ba = x and z of the way there)
+  for (let r = 0; r < NK; r++) for (let j = 0, a = cell(r, 0); j < 256; j++) {
+    const b = cell(r, (j + 1) / 256), x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]);
+    for (let i = Math.ceil((x0 + 7) / .07); i * .07 - 7 < x1; i++) if (i >= 0 && i < NX) { const k = r * NX + i; if (layers[k] < 3) floor[k * 3 + layers[k]++] = a[1] + (b[1] - a[1]) * (i * .07 - 7 - a[0]) / (b[0] - a[0]); }
+    a = b;
+  }
+  for (let k = 0; k < NK * NX; k++) { if (!layers[k]) floor[k * 3] = 0; floor.subarray(k * 3, k * 3 + 3).sort(); }
+  const dome = Array.from({ length: 22 }, (_, i) => { const y = (i + .5) / 22, f = i * 2.39996, r = Math.sqrt(1 - y * y); return [r * Math.cos(f), y, r * Math.sin(f)]; });
+  for (let r = 0, k = 0; r < NK; r++) for (let j = 0; j < LU; j++, k++) {
+    const u = j / (LU - 1) * 1.6 - .5, c = cell(r, u), e = cell(r, u + .006), f = cell(r, u - .006), flat = u <= .006, tx = flat ? -1 : e[0] - f[0], ty = flat ? 0 : e[1] - f[1], l = Math.hypot(tx, ty) || 1, nx = ty / l, ny = -tx / l;
+    const p = [c[0] + run(u) / 3 + nx * .02, c[1] + ny * .02, 2 * Math.sinh(LO + r / SC) - 1.5], way = [0, 0, 0]; let open = 0, all = 0; spots.set(p, k * 3);
+    for (const d of dome) { const w = Math.max(0, d[0] * nx + d[1] * ny) + .12, v = Math.exp(-2.4 * waterAlong(...p, d, .073, 1.13, 26)) * w; all += w; open += v; d.forEach((x, i) => way[i] += x * v); }
+    const b = Math.hypot(...way) || 1; [0, open / all, way[0] / b, way[2] / b].forEach((v, c) => light[k * 4 + c] = half(v));
+  }
+}
+const fresh = new Float32Array(NK * LU); let rays = null, spot = 0, done = '';
+/** The rest depends on the sun: r = share of green light that reaches the point through the water. Call it every frame: it works for about ms milliseconds, and the picture keeps the last finished table until the next is ready.
+ *  bakeLight(Infinity) does it all at once, for the first frame. */
+function bakeLight(ms = 1) {
+  const until = performance.now() + ms, { x, y, z } = sun.value, now = [x, y, z].map(v => v.toFixed(4)).join();
+  if (!rays) { if (now === done) return; done = now; spot = 0; const low = Math.max(y, .007); rays = [[0, .014], [.013, -.007], [-.013, -.007]].map(([a, b]) => [x - z * a, Math.max(low + b, .004), z + x * a]); }   // three rays over the disc: soft shadows
+  do { for (const end = spot + 16; spot < end; spot++) { const [a, b, c] = spots.subarray(spot * 3); fresh[spot] = 0; for (const d of rays) fresh[spot] += Math.exp(-MURK * waterAlong(a, b, c, d, .047, 1.055, 58)) / 3; } } while (spot < NK * LU && performance.now() < until);
+  if (spot === NK * LU) { const at = (k, v) => fresh[k] ?? v; fresh.forEach((v, k) => light[k * 4] = half(v * .4 + (at(k - LU, v) + at(k + LU, v)) * .22 + (at(k - 2 * LU, v) + at(k + 2 * LU, v)) * .08)); lightTex.needsUpdate = true; rays = null; }   // rows mixed with their neighbors: softer shadow edges
+}
+/** 0 to 1: how much sun reaches a place on the surface, for lighting whatever rides there. */
+const sunOn = (s, u) => fresh[Math.round(clampJ(rowOf(ahead(s)), 0, NK - 1)) * LU + Math.round(clampJ((u + .5) / 1.6, 0, 1) * (LU - 1))] ** 2;
+
+// ------ 5. water: one sheet from the beach to the horizon, laid out once per frame by the GPU
+const DS = .14, LANDS = -2.4, FRAY = .24;   // column spacing near the lip (m), where the lip hits the water and how deep its edge frays (wave heights)
+const center = uniform(0), shore = uniform(1e4), SLOPE = .014;   // the sheet slides with the break; sand starts at shore and rises by SLOPE, and the last centimeters of water foam up
+const rows = [], cols = [];
+for (const [from, to, n] of [[-1, 0, 16], [0, .17, 11], [.17, .53, 34], [.53, TIP / 17, 14], [TIP / 17, .65, 14], [.65, .82, 22], [.82, 1, 10], [1, 2, 36]]) for (let i = 0; i < n; i++) rows.push(from + (to - from) * i / n);
+for (let x = -32; x < 14; x += x > -15 && x < 5 ? DS : DS * 2) cols.push(x);
+for (let i = 1, d = DS * 2, x = 0; i <= 62; i++) { d *= 1.105; x += d; cols.push(14 + x); cols.unshift(-32 - x); }
+const NR = rows.length, COUNT = NR * cols.length, grid = attributeArray(COUNT, 'vec2'), skin = attributeArray(COUNT, 'vec4'), skinN = attributeArray(COUNT, 'vec4');
+cols.forEach((x, i) => rows.forEach((v, j) => grid.value.array.set([x, v], (i * NR + j) * 2)));
+/** Where the white water piles up: 0 smooth water, 1 deep foam. */
+const heap = (a, u) => fade(LANDS, -5.2, a).mul(fade(-46, -12, a)).mul(mix(fade(.53, .62, u), fade(.19, .29, u), fade(-5, -7, a))).mul(fade(.98, .80, u));
+const lumpUV = (s, q, k, v) => vec2(s.mul(k), q.add(T.mul(v)).mul(k));   // lumps roll down the front
+const layWater = [
+  Fn(() => {   // first every point
+    const g = grid.element(instanceIndex), s = g.x.add(center).toVar(), u = g.y.toVar(), a = aheadG(s).toVar(), p = waveG(s, u, T, curl).toVar(), w = heap(a, u).toVar(), lump = float(0).toVar(), push = vec2(0).toVar();
+    If(w.greaterThan(.001), () => {   // white water swells outward in rounded lumps
+      lump.assign(noise(lumpUV(s, p.w, .085, 2.6)).level(1).r.mul(.66).add(noise(lumpUV(s, p.w, .19, 1.2)).level(1.5).r.mul(.34)).sub(.3).mul(w)); push.assign(normalize(vec2(p.x.sub(high.mul(.2)), p.y.add(high.mul(.3)))).mul(lump).mul(1.25));
+    });
+    const near = abs(u.sub(TIP / 17)), flying = fade(.1, -.8, a).mul(fade(-2.9, -2.2, a)).toVar();
+    If(near.lessThan(.09).and(flying.greaterThan(.001)), () => {   // tongues of water reach out along the lip's flight. lump: -1 at the very edge, 0 where the lip is whole
+      const droop = a.oneMinus().mul(.4).add(.14).clamp(0, 1.4), dir = vec2(cos(droop), sin(droop).negate()).toVar(), reach = noise(vec2(s.mul(.045), .31)).level(1.5).g.mul(.5).add(noise(vec2(s.mul(.22), .77)).level(3.6).g.mul(.5)).sub(.5).mul(flying).mul(high).mul(.25).toVar();
+      push.assign(dir.mul(reach).mul(exp(sq(near.div(.021)).negate())));
+      lump.assign(dot(waveG(s, TIP / 17, T, curl).xy.sub(p.xy).sub(push), dir).add(reach).div(flying.mul(high).mul(FRAY)).clamp(0, 1).sub(1));
+    });
+    skin.element(instanceIndex).assign(vec4(p.xy.add(push), p.zw)); skinN.element(instanceIndex).w.assign(lump);
+  })().compute(COUNT),
+  Fn(() => {   // then normals from the neighbors, so lumps and tongues are lit too
+    const k = instanceIndex.toInt(), j = k.mod(NR).toVar(), i = k.div(NR).toVar(), at = (i, j) => skin.element(i.mul(NR).add(j)).xyz;
+    skinN.element(instanceIndex).xyz.assign(normalize(cross(at(i, j.add(1).min(NR - 1)).sub(at(i, j.sub(1).max(0))), at(i.add(1).min(cols.length - 1), j).sub(at(i.sub(1).max(0), j)))));
+  })().compute(COUNT)];
+/** Call once per frame before drawing. t = seconds, at = place of the break along the crest (m), height = of this wave (m). Both may jump between waves. */
+function updateWave(renderer, t, at, height = high.value) {
+  high.value = height; moveBreak(t, at); center.value = Math.round((at - 7.5) / DS / 2) * DS * 2; for (const c of layWater) renderer.compute(c);
+}
+// The rider's track: for every half meter of crest, which water was under the board. The wave then draws that line up its face and into the lip
+const TRACK = 48, track = uniformArray(new Array(TRACK).fill(1e4), 'float'), trackAt = uniform(-1e4), slot = k => (k % TRACK + TRACK) % TRACK; let last = null;
+/** Call it whenever the rider has moved on the water. */
+function leaveTrack(s, u, t = T.value) {
+  const q = wave(s, u, t)[3] - DRAW * t, k = Math.floor(s * 2); if (!last || Math.abs(s - last[0]) > 3) { track.array.fill(1e4); last = [s, q]; }
+  const [s0, q0] = last, k0 = Math.floor(s0 * 2); for (let i = Math.min(k, k0) + 1; i <= Math.max(k, k0); i++) track.array[slot(i)] = q0 + (q - q0) * (i / 2 - s0) / (s - s0);
+  track.array[slot(s < s0 ? k : k + 1)] = q; last = [s, q]; trackAt.value = s;   // and the next one, so the line reaches the board
+}
+
+const waterMaterial = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }); waterMaterial.lights = false;   // its inner side shows through the frayed lip. No lights, or ambient occlusion darkens the reflections too
+const skinA = skin.toAttribute(), normA = skinN.toAttribute(), vN = varying(normA.xyz, 'vWaveN'), vW = varying(vec4(aheadG(skinA.z), grid.toAttribute().y, skinA.w, normA.w), 'vWaveW');
+waterMaterial.positionNode = skinA.xyz; waterMaterial.normalNode = transformNormalToView(normalize(vN));
+waterMaterial.colorNode = Fn(builder => {
+  const a = vW.x, u = vW.y, q = vW.z, lump = vW.w, P = positionWorld, s = P.z, eye = cameraPosition.sub(P).toVar(), dist = length(eye).toVar(), V = eye.div(dist).toVar(), D = V.negate(), N0 = normalize(vN).mul(select(frontFacing, 1, -1)).toVar();
+  const lit = texture(lightTex, vec2(u.add(.5).div(1.6).mul(LU - 1).add(.5).div(LU), rowG(a).add(.5).div(NK))).toVar(), open = lit.g, look = dot(D, sun).max(0).toVar();
+  const m = vec2(s, q.sub(T.mul(DRAW))).toVar(), face = fade(.16, .26, u).mul(fade(.80, .60, u)).mul(fade(34, 8, a)).toVar();   // m sticks to the water as it is drawn into the wave
+  const tile = (x, y, shift = 0) => noise(m.mul(vec2(x, y)).add(shift));
+  // ripples
+  const Ts = normalize(vec3(0, 0, 1).sub(N0.mul(N0.z))).toVar(), Tq = cross(Ts, N0).toVar(), bump = g => N0.sub(Ts.mul(g.x)).sub(Tq.mul(g.y)).normalize();
+  const r3 = slopes(m.mul(vec2(.71, .52)).add(vec2(.1, T.mul(.05)))).xy.toVar(), sl = slopes(m.mul(vec2(.047, .041))).xy.mul(.4).add(slopes(m.mul(vec2(.17, .14)).add(vec2(T.mul(.021), .3))).xy.mul(.4)).add(r3.mul(.42)).mul(mix(1, .42, face));
+  const N = bump(sl).toVar(), nv = dot(N, V).clamp(.03, 1).toVar();
+  // light that came through the wave: red dies first, so thin water glows gold, then jade, then bottle green. Streaks run up the face
+  const water = lit.r.max(1e-6).log().mul(-1 / MURK).mul(high).add(select(frontFacing, 0, 1)).toVar(); If(face.greaterThan(.01), () => { water.mulAssign(mix(1, tile(.21, .04).a.mul(.66).add(tile(.66, .11, .2).g.mul(.44)).add(.45), face)); });
+  const deep = max(water, fade(-.3, .1, dot(N0, sun)));   // where the sun shines on the water, not through it, light goes in and comes back out: a meter of water at least
+  const through = exp(vec3(1.8, .64, .86).mul(deep).negate()).toVar(), direct = exp(water.mul(-3.2)).toVar(), glow = GLOW.mul(through.mul(.82).add(through.y.mul(.13))).mul(look.pow(4).mul(1.15).add(.3));
+  const streak = mix(1, tile(.5, .05, .4).g.mul(1.5).add(.25), face), body = SKY.mul(vec3(.017, .042, .038).mul(open).add(vec3(.005, .016, .016)).mul(face.mul(.5).add(1)).mul(streak)).add(glow.mul(mix(.06, 1, face))).toVar();
+  const sheer = fade(.06, .004, abs(u.sub(TIP / 17))).mul(fade(.7, -.6, a)).mul(fade(-3.3, -2.3, a)).mul(streak.clamp(.3, 1)).toVar(); body.assign(mix(body, skyG(D).mul(vec3(.9, .85, .85)).add(glow.mul(.4)), sheer.mul(.7)));   // the lip is thin at its edge: the sky behind it shines through
+  // reflections, only from the part of the sky this point can really see
+  const R0 = D.reflect(N).toVar(), R = normalize(vec3(R0.x, abs(R0.y).add(.02), R0.z)).toVar(), seen = vec3(lit.b, sqrt(lit.b.mul(lit.b).add(lit.a.mul(lit.a)).oneMinus().max(0)), lit.a), cone = open.mul(1.35).oneMinus().clamp(-.6, 1).toVar();
+  const col = mix(body, mix(body.mul(1.5).add(.004), skyG(R), smoothstep(cone.sub(.35), cone.add(.35), dot(R, seen))), nv.oneMinus().pow(5).mul(.92).add(.02).mul(select(frontFacing, 1, 0))).toVar();
+  // sun glitter: a lobe that widens with distance, as single ripples drop below a pixel
+  const nh = dot(N, normalize(V.add(sun))).max(0), w2 = fade(4, 160, dist).mul(.011).add(.002), c2 = nh.mul(nh).max(.02);
+  col.addAssign(SUNLIGHT.mul(exp(c2.oneMinus().div(c2).div(w2).negate()).div(w2.mul(c2).mul(c2)).mul(.02).min(12)).mul(direct));
+  // foam: cover says how much, a lace pattern decides where; "drawn" is foam pulled into threads by the rising water
+  const w = heap(a, u).toVar(), since = float(LANDS).sub(a).mul(high).div(PACE).toVar(), age = q.sub(high).max(0).div(DRAW), patch = tile(.027, .021).a.toVar(), front = fade(.72, .60, u);   // since = seconds since the lip landed here
+  const lip = fade(1.2, -.6, a).mul(fade(-7, -5, a)).mul(fade(.075, 0, abs(u.sub(.605)))), ball = fade(-3.2, -5.2, a).mul(front).mul(fade(.12, .24, u)), flecks = fade(.45, .95, patch).mul(.3).mul(fade(150, 50, dist));
+  const trail = fade(0, .7, since.sub(age)).mul(fade(.62, .72, u)).mul(exp(age.mul(-.15))).mul(patch.mul(.25).add(.9)), wash = fade(.1, .8, since).mul(fade(.30, .16, u)).mul(fade(-.12, .10, u)).mul(.5);
+  const ti = trackAt.sub(s).mul(2).toVar(), at = n => { const k = s.mul(2).floor().add(n); return track.element(k.sub(k.div(TRACK).floor().mul(TRACK)).toInt()); }, line = mix(at(0), at(1), s.mul(2).fract());
+  const wake = fade(-.8, 1, ti).mul(fade(TRACK - 6, 8, ti)).mul(exp(sq(m.y.sub(line).div(ti.max(0).mul(.022).add(.14))).negate())).mul(front), edge = fade(.10, .005, P.y.sub(P.x.sub(shore).mul(SLOPE)).add(patch.sub(.5).mul(.09)));
+  const drawn = max(fade(-6, -2, a).mul(fade(13, 2, a)).mul(fade(.10, .28, u)).mul(front).mul(fade(.15, .75, patch).mul(.26).add(.2)), lip.mul(.7)).toVar();
+  const cover = [trail, wash, flecks, ball.mul(.9), wake.mul(.85), edge].reduce((x, y) => max(x, y), w.mul(1.2)).toVar(), web = float(0).toVar(), long = float(0).toVar();
+  If(cover.greaterThan(.06), () => { web.assign(tile(.15, .1).b.mul(.62).add(tile(.43, .29, .4).b.mul(.42))); });
+  If(drawn.greaterThan(.06), () => { long.assign(tile(.23, .036, .6).b.mul(.68).add(tile(.71, .12).b.mul(.36))); });
+  const over = (l, c, k) => smoothstep(0, k, l.sub(c.oneMinus())).mul(fade(.04, .16, c)), thin = max(over(web, cover, .10), over(long, drawn, .12)).toVar(), thick = max(over(web, cover, .6), over(long, drawn, .7)).toVar();
+  col.addAssign(hex(0x4f8a84).mul(open.mul(.5).add(through.y.mul(.35))).mul(over(web.add(.2), cover, .6)).mul(.5));   // air bubbles under the foam make the water around it milky
+  If(thin.greaterThan(.004), () => {
+    const Lu = lumpUV(s, q, .21, 2.6).toVar(), ao = builder.context.ao ? float(builder.context.ao) : 1, Nf = bump(slopes(Lu).zw.mul(w).mul(2.4).add(r3)).toVar();
+    thin.mulAssign(mix(smoothstep(.1, .75, tile(1.1, .27, .3).b.add(thick.mul(.35))), 1, max(w, wake)));   // fine lace, or streaks close to the camera look out of focus
+    const pit = mix(thick.mul(.3).add(.7), fade(-.1, .45, lump).mul(.6).add(.4).mul(noise(Lu).r.mul(.7).add(.42)), w);   // hollows between the lumps are darker
+    const sunny = dot(Nf, sun).mul(.75).add(.25).max(0).mul(direct.mul(.95).add(through.y.mul(.16))), rim = look.pow(3).mul(exp(water.mul(-1.1))).mul(Nf.y.max(0).oneMinus()).mul(.8);
+    col.assign(mix(col, SUNLIGHT.mul(1.5).mul(sunny.add(rim)).add(mix(SHADE, SKYLIGHT, Nf.y.mul(.5).add(.5)).mul(open.mul(.8).add(.2)).mul(ao)).add(skyG(D).mul(sheer).mul(.45)).mul(pit).mul(.92), thin.mul(thick.mul(.55).add(.4).add(w.mul(.05)))));
+  });
+  return hazy(col, D, dist);
+})();
+// The edge of the lip thins out into threads, or it looks cut from paper. It is drawn twice: the solid part with depth, so it hides the spray behind it, then the rest blended over what is there
+const fray = Fn(() => {
+  const m = vec2(positionWorld.z, vW.z.sub(T.mul(DRAW))), thread = noise(m.mul(vec2(.23, .036)).add(.6)).b.mul(.5).add(noise(m.mul(vec2(.71, .12))).b.mul(.5));
+  return smoothstep(0, .4, thread.add(vW.w.min(0).add(1).mul(1.5)).sub(1));
+})(), SOLID = .96;
+const lipMaterial = waterMaterial.clone(), edgeMaterial = waterMaterial.clone(); lipMaterial.opacityNode = edgeMaterial.opacityNode = fray; lipMaterial.alphaTest = SOLID;
+edgeMaterial.transparent = true; edgeMaterial.depthWrite = false; edgeMaterial.maskNode = fray.greaterThan(.02).and(fray.lessThanEqual(SOLID));
+function waterMesh() {
+  const main = [], lip = []; for (let i = 0; i < cols.length - 1; i++) for (let j = 0; j < NR - 1; j++) { const a = i * NR + j, b = a + 1, c = a + NR; (cols[i] > -6 && cols[i] < 12 && rows[j] > .53 && rows[j] < .68 ? lip : main).push(a, b, c, b, c + 1, c); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(COUNT * 3), 3)); g.setIndex(main.concat(lip)); g.addGroup(0, main.length, 0); g.addGroup(main.length, lip.length, 1); g.addGroup(main.length, lip.length, 2);
+  const mesh = new THREE.Mesh(g, [waterMaterial, lipMaterial, edgeMaterial]); mesh.frustumCulled = false; return mesh;
+}
+const crestG = a => textureLoad(tableTex, ivec2(0, rowG(a).round().toInt().clamp(0, NK - 1))).w.mul(high);
+/** Share of sunlight reaching a point in the air: does its ray to the sun clear the crest? */
+const sunAtG = p => { const l = p.x.sub(high.mul(.3)).max(0).div(sun.x.negate().max(.05)); return smoothstep(-.5, .7, p.y.add(sun.y.mul(l)).sub(crestG(aheadG(p.z.add(sun.z.mul(l)))))); };
+
+// ------ 6. spray. Stateless: a sprite's path is a formula of (its number, time), so any moment can be drawn directly
+let families = 0;
+function spray({ count, life, a, u, kick, spread, ride = 0, wind, drag, size, row, alpha = .8, soft = .2, near = 4, cap = .13, lit = 0, sceneZ }) {
+  const quad = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = quad.index; g.attributes = quad.attributes; g.instanceCount = count;
+  const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });   // without forceSinglePass every sprite is drawn twice
+  const thin = row[0] > 1, id = families++, v = (type, name) => varyingProperty(type, 'v' + name + id), vA = v('vec3', 'Age'), vS = v('vec3', 'Sun'), vU = v('vec3', 'Up'), vT = v('vec2', 'Tex');
+  mat.positionNode = Fn(() => {
+    const beat = T.div(life).add(hash(instanceIndex.add(id * 65537))).toVar(), old = beat.fract().toVar(), r = k => hash(instanceIndex.mul(16).add(k).add(beat.floor().toUint().mul(100003)).add(id * 7919)), time = old.mul(life).toVar();
+    // born on the wave at time t0, then thrown, slowed by the air and carried by the wind
+    const t0 = T.sub(time).toVar(), c0 = curlG(t0).toVar(), s0 = c0.add(mix(a[0], a[1], r(1)).mul(high)).toVar(), u0 = mix(u[0], u[1], r(2)).toVar(), p0 = waveG(s0, u0, t0, c0).xyz.toVar();
+    const v0 = vec3(...kick, 0).add(vec3(r(3), r(4), r(5)).sub(.5).mul(2).mul(vec3(...spread))).toVar(); if (ride) v0.addAssign(waveG(s0, u0, t0.add(.04), curlG(t0.add(.04))).xyz.sub(p0).div(.04).mul(ride));
+    const air = vec3(...wind, 0), decay = exp(time.mul(-drag)).toVar(), p = p0.add(air.mul(time)).add(v0.sub(air).mul(decay.oneMinus()).div(drag)).toVar(), vel = air.add(v0.sub(air).mul(decay)).toVar();
+    // a card that faces the camera: wisps and droplets stretch along their flight, billows tumble and fray with age
+    const e = cameraPosition.sub(p).toVar(), far = length(e).toVar(); e.divAssign(far);
+    const flat = vel.sub(e.mul(dot(vel, e))).toVar(), speed = length(flat).max(.01).toVar(), y0 = flat.div(speed).toVar(), x0 = cross(y0, e).toVar(), spin = (thin ? float(0) : r(9).mul(6.283).add(old.mul(r(10).sub(.5)))).toVar();
+    const X = x0.mul(cos(spin)).add(y0.mul(sin(spin))).toVar(), Y = y0.mul(cos(spin)).sub(x0.mul(sin(spin))).toVar(), shown = smoothstep(near * .3, near * 1.7, far).toVar();
+    const sz = select(shown.lessThan(.03), 0, min(mix(size[0], size[1], old.pow(.7)).mul(r(6).mul(.9).add(.55)), far.mul(cap))).toVar();   // big sprites close to the camera are what costs, so they shrink there
+    vA.assign(vec3(old, sunAtG(p), fade(0, .1, old).mul(fade(1, .5, old)).mul(shown).mul(alpha).mul(r(8).mul(.6).add(.4)))); vS.assign(vec3(dot(sun, X), dot(sun, Y), dot(sun, e))); vU.assign(vec3(X.y, Y.y, e.y));
+    vT.assign(uv().add(vec2(r(7).mul(4).floor(), row[0]).add(vec2(0, row[1] > row[0] ? r(11).mul(row[1] - row[0] + 1).floor() : 0))).div(4));
+    return p.add(X.mul(positionGeometry.x.mul(sz))).add(Y.mul(positionGeometry.y.mul(sz.add(speed.mul(thin ? .05 : 0)))));
+  })();
+  const shape = Fn(() => {
+    const t = texture(spriteTex, vT).toVar(), n = normalize(vec3(t.xy.mul(2).sub(1).mul(1.2).add(uv().sub(.5).mul(1.3)), .6)).toVar(), d = (thin ? t.z : smoothstep(vA.x.mul(.72), vA.x.mul(.72).add(.55), t.z)).toVar();
+    const wrap = dot(n, vS).mul(.55).add(.45).max(0), back = vS.z.negate().max(0).pow(4).mul(thin ? 1.5 : 1);   // thin edges burn gold when the sun is behind them
+    const c = SUNLIGHT.mul(vA.y).mul(wrap.mul(wrap).mul(1.9).add(back.mul(d.oneMinus().mul(1.5).add(.35)))).add(mix(SHADE, SKYLIGHT, dot(n, vU).mul(.55).add(.5))).add(GLOW.mul(lit));
+    return vec4(c.mul(.94), d.mul(vA.z).mul(sceneZ ? positionView.z.sub(sceneZ).div(soft).clamp(0, 1) : 1));   // fades out where it meets a surface, so no hard edges
+  })();
+  mat.colorNode = shape.rgb; mat.opacityNode = shape.a; const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = id - 1.5; return mesh;   // the first two rows blow out to sea behind the lip, so they are drawn before its thin edge
+}
+/** a = wave heights ahead of the break, u = place on the profile; kick, spread, wind in m/s; ride = share of the water's own speed; size = meters when young and old;
+ *  row = sprite rows; soft = meters over which it melts into a surface; near = meters from the camera where it thins out; cap = largest size as a share of that distance; lit = light that reaches it through the lip. */
+const SPRAY = {
+  mist: { count: 640, life: 2.6, a: [2.4, -5], u: [.60, .72], kick: [-1.5, 1.6], spread: [1, 1.1, .8], wind: [-6.5, .25], drag: 1.6, size: [.7, 3.6], row: [2, 2], alpha: .52, soft: 1.2 },
+  plume: { count: 1300, life: 1.2, a: [1.6, -4], u: [.59, .68], kick: [-1, 2.2], spread: [1.2, 1.4, .7], wind: [-7, -2.5], drag: 1.5, size: [.35, .9], row: [3, 3], alpha: .7, near: 5 },
+  fringe: { count: 1500, life: .7, a: [.5, -2.5], u: [.57, .605], kick: [.3, .5], spread: [1, 1, .6], wind: [-4, -5], drag: 1.7, size: [.2, .7], row: [2, 3], ride: .92, alpha: .42, soft: .15, near: 2.5, cap: .09, lit: .3 },
+  beads: { count: 2400, life: .8, a: [.2, -2.6], u: [.574, .6], kick: [.5, -.1], spread: [1, .9, .5], wind: [-2, -7], drag: 1.1, size: [.14, .4], row: [3, 3], ride: .95, alpha: .85, soft: .1, near: 2.5, cap: .05, lit: .5 },
+  burst: { count: 1500, life: 1.15, a: [-3.4, -5.4], u: [.575, .66], kick: [1.8, 3.8], spread: [2, 2.2, 1.5], wind: [-2, -5.5], drag: 1.3, size: [.45, 1.7], row: [0, 1], alpha: .72, soft: .5 },
+  spout: { count: 1500, life: 1.25, a: [-2.1, -6], u: [.575, .64], kick: [2, 5.2], spread: [2.8, 2.6, 2], wind: [-3, -8.5], drag: .8, size: [.3, 1], row: [3, 3] },
+  roller: { count: 1700, life: 1.2, a: [-4.4, -26], u: [.46, .72], kick: [1.2, 1.5], spread: [1, 1.1, .8], wind: [-1.5, -3.5], drag: 1.6, size: [.45, 1.3], row: [0, 1], alpha: .7, soft: .4 },
+};
+
+// ------ 7. the camera of the game
+/** Behind the rider and toward the beach, looking along the wave the way they ride: the open face, the curl and the lip are all in view. Near the break it slips inside, close behind them.
+ *  It changes sides early, while the lip is still high; later the falling water would come between the two. p = place of the rider, m = meters ahead of the break. In a game, smooth the offset from the rider over time. */
+function chaseCamera(camera, p, m) {
+  const h = high.value, out = ease(2.7, 4.1, m), mix = (a, b, k) => a + (b - a) * k;
+  camera.position.set(mix(.6 * h, 4.9, out), mix(.38 * h, 2.4, ease(3, 5.2, m)), p.z - mix(4.4, 7.4, ease(3, 6.4, m)));
+  camera.fov = mix(68, 58, out); camera.lookAt(p.x - .6, mix(p.y + .75, 1.7, out * .5), p.z + 3); camera.updateProjectionMatrix();
+}
+// ============ COPY TO HERE
+
+// ------ the page: renderer, sand, rider marker, cameras, tests
+const Q = new URLSearchParams(location.search), PEEL = 7.5, HEIGHT = +(Q.get('height') ?? 3), $ = id => document.getElementById(id);   // PEEL: here the break runs at one speed; in a game the riding rules move it
+const renderer = new THREE.WebGPURenderer({ antialias: false }); renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); document.body.append(renderer.domElement);
+renderer.toneMapping = THREE.NeutralToneMapping; await renderer.init();   // Neutral keeps the gold and the jade; ACES turns both yellow
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, .1, 9000);
+scene.backgroundNode = skyFull(normalize(normalWorldGeometry)); scene.add(waterMesh());
+const pre = pass(scene, camera, { type: THREE.UnsignedByteType }); pre.transparent = false; pre.setMRT(mrt({ output: packNormalToRGB(normalView) }));
+// depth behind a sprite: the farther of two samples, or edges get a dark outline. (pre.getViewZNode() would read it at the sprite's own uv)
+const zAt = d => perspectiveDepthToViewZ(pre.getTextureNode('depth').sample(screenUV.add(vec2(d, d * .7).div(screenSize))), cameraNear, cameraFar), sceneZ = min(zAt(.8), zAt(-.8));
+for (const k in SPRAY) scene.add(spray({ ...SPRAY[k], sceneZ }));
+
+// wet sand: a dim mirror that rises out of the water
+const SHORE = 30, sand = new THREE.Mesh(new THREE.PlaneGeometry(130, 900, 60, 120).rotateX(-Math.PI / 2).translate(SHORE + 55, 0, 0), new THREE.MeshBasicNodeMaterial()); sand.frustumCulled = false; scene.add(sand); shore.value = SHORE;
+sand.material.positionNode = Fn(() => { const p = positionGeometry, z = p.z.add(center); return vec3(p.x, p.x.sub(SHORE).mul(SLOPE).add(sin(z.mul(.11)).mul(.02)).sub(sin(T.mul(.5).add(z.mul(.04))).mul(.025)), z); })();
+sand.material.colorNode = Fn(() => {
+  const P = positionWorld, eye = cameraPosition.sub(P), V = normalize(eye), tilt = slopes(P.xz.mul(vec2(.33, .21))).xy.mul(vec2(.045, .02)).add(slopes(P.xz.mul(1.7)).xy.mul(vec2(.022, .01))), N = normalize(vec3(tilt.x, 1, tilt.y)), R = V.negate().reflect(N);
+  // does the mirrored ray run into the wave?
+  const l = P.x.sub(1).div(R.x.negate().max(.05)), z = P.z.add(R.z.mul(l)).toVar(), a = aheadG(z).toVar(), crest = crestG(a).toVar(), hit = P.y.add(abs(R.y).mul(l)).toVar(), clear = smoothstep(-.6, .6, hit.sub(crest)).toVar();
+  const up = hit.sub(T.mul(DRAW)), streaks = noise(vec2(z.mul(.21), up.mul(.04))).a.add(noise(vec2(z.mul(.66), up.mul(.11)).add(.2)).g), wall = mix(mix(SKY.mul(hex(0x12403c)), GLOW.mul(vec3(.17, .63, .54)), sq(hit.div(crest).clamp(0, 1)).mul(streaks)), SKYLIGHT.mul(.7), fade(-1.5, -4.5, a)), mirror = mix(wall, skyG(normalize(vec3(R.x, abs(R.y).add(.01), R.z))), clear), F = dot(N, V).clamp(0, 1).oneMinus().pow(5).mul(.95).add(.03);
+  return hazy(mix(hex(0x57494a).mul(SKYLIGHT), mirror, F).add(SUNLIGHT.mul(dot(N, normalize(V.add(sun))).clamp(0, 1).pow(1400).mul(5).mul(clear))), V.negate(), length(eye));
+})();
+
+// the surfer: a board and a capsule figure that live in (s, u). One pose; it leans, turns and crouches as a whole
+const V3 = (...a) => new THREE.Vector3(...a), body = new THREE.Group(), sunLamp = new THREE.DirectionalLight(), dome = new THREE.HemisphereLight(0, 0, 2.8), LAMP = new THREE.Color(1, .63, .43), DOME = new THREE.Color(0xc4bede), DEEP = new THREE.Color(0x4a8a80);
+const paint = (c, roughness = .6) => { const m = new THREE.MeshStandardNodeMaterial({ color: c, roughness }), n = normalWorld; m.emissiveNode = SUNLIGHT.mul(sq(dot(n, cameraPosition.sub(positionWorld).normalize()).max(.25).oneMinus()).mul(dot(n, sun).add(.35).max(0)).mul(.8)); return m; };   // low sun wraps around the edges. max(.25), or the outermost pixels flash
+const shell = new THREE.SphereGeometry(1, 48, 16), sv = shell.attributes.position;
+for (let i = 0; i < sv.count; i++) { const x = sv.getX(i); sv.setXYZ(i, x * .98 + .06, sv.getY(i) * .034 + .08 * Math.max(0, x) ** 2.6 + .075, sv.getZ(i) * .262 * (1 - (x > 0 ? .3 : .16) * x * x)); } shell.computeVertexNormals();
+const [suit, coral, tan, hair, wax] = [0x35566b, 0xff6f4a, 0xc98862, 0x4b3029, 0xffe7c2].map(c => paint(c)), board = new THREE.Mesh(shell, wax), along = positionLocal.x;
+wax.colorNode = mix(mix(hex(0xffe7c2), hex(0xff6f4a), smoothstep(.5, .505, abs(along.sub(.1))).mul(smoothstep(.6, .595, abs(along.sub(.1))))), hex(0x8a5a48), smoothstep(.009, .005, abs(positionLocal.z)));   // two bands and a stringer
+for (const [r, m, a, b] of [   // capsules from a to b: x = forward along the board, y = up, z = toward the face of the wave
+  [.043, tan, [.36, .125, -.05], [.38, .125, .1]], [.043, tan, [-.37, .125, -.08], [-.36, .125, .08]], [.055, suit, [.35, .16, -.01], [.25, .42, .18]], [.08, suit, [.25, .42, .18], [-.08, .56, -.12]], [.055, suit, [-.37, .16, -.04], [-.12, .39, .16]], [.08, suit, [-.12, .39, .16], [-.08, .56, -.12]],
+  [.112, suit, [-.08, .56, -.12], [0, .65, -.07]], [.13, coral, [.02, .7, -.05], [.16, .91, .06]], [.047, coral, [.27, .93, .02], [.46, .77, -.05]], [.036, tan, [.46, .77, -.05], [.69, .83, -.03]], [.043, tan, [.7, .835, -.03], [.76, .84, -.02]],
+  [.047, coral, [.03, .92, .12], [-.12, .8, .3]], [.036, tan, [-.12, .8, .3], [-.27, .72, .48]], [.043, tan, [-.28, .715, .49], [-.32, .7, .53]], [.05, tan, [.18, .98, .08], [.24, 1.06, .1]], [.094, tan, [.26, 1.09, .1], [.27, 1.14, .1]], [.1, hair, [.235, 1.13, .095], [.215, 1.15, .09]]]) {
+  const A = V3(...a), B = V3(...b), o = new THREE.Mesh(new THREE.CapsuleGeometry(r, A.distanceTo(B), 8, 18), m); o.position.copy(A).lerp(B, .5); o.quaternion.setFromUnitVectors(V3(0, 1, 0), B.sub(A).normalize()); body.add(o);
+}
+board.matrixAutoUpdate = body.matrixAutoUpdate = false; const rider = new THREE.Group().add(board, body); scene.add(rider, sunLamp, dome);
+/** Where the rider is: s along the crest, u on the face. A game puts its own physics here. */
+const ride = t => { const m = 2.6 + 3.9 * Math.sin(.42 * t), a = m / high.value; return { s: PEEL * t + m, a, u: .274 + (.032 + .05 * ease(2.5, 5.5, m)) * Math.sin(1.15 * t + .6) - .02 * ease(-.2, -1, a) }; };
+const on = (s, u, t, c = PEEL * t) => V3(...wave(s, u, t, c).slice(0, 3));
+function moveRider(t) {
+  const { s, u, a } = ride(t), p = on(s, u, t), upFace = on(s, u + .004, t).sub(p).normalize(), n = upFace.clone().cross(on(s + .1, u, t).sub(p)).normalize();
+  const soon = ride(t + .05), go = on(soon.s, soon.u, t + .05).sub(p).multiplyScalar(20).addScaledVector(upFace, -.45 * DRAW).normalize();   // heading: speed through the water, which rises up the face
+  const place = (o, up) => { const y = up.addScaledVector(go, -up.dot(go)).normalize(); o.matrix.makeBasis(go, y, V3().crossVectors(go, y)).setPosition(p); };
+  place(body, V3(Math.sin(t * 1.7) * .08, 1, 0).add(n)); body.matrix.scale(V3(1, 1.1 - (.25 + .15 * ease(2.8, 2, high.value)) * ease(.3, -.7, a), 1)); place(board, n);   // the board lies on the water, the body leans half way back to upright
+  for (let k = Math.abs(s - trackAt.value) > 3 ? 110 : 0; k >= 0; k--) { const b = t - k * .03, r = ride(b); leaveTrack(r.s, r.u, b); }   // after a jump in time ride the last three seconds again
+  return p;
+}
+
+// Camera and target as [toward the beach, up, meters ahead of the break], field of view, azimuth and height of the sun: each view has its own, as a photographer would wait for it. A game has one: try ?sun=
+const VIEWS = {
+  beach: { eye: [62, 1.55, 6], at: [0, 3.5, -1.5], fov: 15.5, sun: [-1.5, 5.2] },
+  shoulder: { eye: [8.5, 1.35, 11.5], at: [.9, 1.6, -4], fov: 44, sun: [14, 7] },
+  chase: { sun: [66, 3.75] },
+  tube: { eye: [1.8, 1.35, -5.8], at: [1.5, 1.75, 4], fov: 74, sun: [84, 8] },
+  air: { eye: [30, 15, 26], at: [-3, 0, -9], fov: 40, sun: [-22, 8] },
+};
+const nrm = sample(p => unpackRGBToNormal(pre.getTextureNode().sample(p))), occ = ssao(pre.getTextureNode('depth'), nrm, camera); occ.resolutionScale = .5; occ.radius.value = .8;
+const sp = pass(scene, camera, { samples: 4 }); sp.contextNode = builtinAOContext(occ.getTextureNode().sample(screenUV).r);
+const glare = bloom(sp, .16, .55, .92); glare.setResolutionScale(.25);
+const rp = new THREE.RenderPipeline(renderer); rp.outputNode = vec4(saturation(sp.add(glare).rgb, 1.06), 1);
+
+let dusk = null, seen = '', slowest = 0;   // dusk, once the sun sinks: [from, to, when it began, seconds, whom to tell]
+function pose(t, name, live = false) {
+  const v = VIEWS[name] ?? VIEWS.beach, light = [...Q.get('sun')?.split(',').map(Number) ?? v.sun]; if (dusk) light[1] = dusk[0] + (dusk[1] - dusk[0]) * Math.min(1, (performance.now() - dusk[2]) / 1000 / dusk[3]);
+  setSun(...light); const t0 = performance.now(); bakeLight(live && seen === name ? 1 : Infinity); if (seen === name) slowest = Math.max(slowest, performance.now() - t0); seen = name;   // each view has its own sun
+  updateWave(renderer, t, PEEL * t, HEIGHT);
+  const p = moveRider(t), { u } = ride(t); sunLamp.position.copy(sun.value).multiplyScalar(100); sunLamp.color.copy(SUNLIGHT.value).multiply(LAMP); sunLamp.intensity = .4 + 3 * sunOn(p.z, u); dome.color.copy(SKY.value).multiply(DOME); dome.groundColor.copy(SKY.value).multiply(DEEP);
+  if (!v.eye) return chaseCamera(camera, p, ahead(p.z) * high.value);
+  const o = V3(0, 0, PEEL * t); camera.position.set(...v.eye).add(o); camera.fov = v.fov; camera.lookAt(V3(...v.at).add(o)); camera.updateProjectionMatrix();
+}
+const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }; addEventListener('resize', resize); resize();
+const render = () => rp.render();
+window.shot = async (t, name) => { pose(t, name); render(); await new Promise(r => setTimeout(r, 30)); return `${name} t=${t}`; };
+window.agree = async (n = 4096) => {
+  const t = T.value, pts = attributeArray(n, 'vec2'), P = pts.value.array, out = instancedArray(n, 'vec4'); for (let i = 0; i < n; i++) P.set([curl.value - 60 + 90 * rnd(), 1.5 * rnd() - .25], i * 2);
+  await renderer.compute(Fn(() => { const p = pts.element(instanceIndex); out.element(instanceIndex).assign(waveG(p.x, p.y, T, curl)); })().compute(n)); const G = new Float32Array(await renderer.getArrayBufferAsync(out.value));
+  let worst = 0; for (let i = 0; i < n; i++) { const w = wave(P[i * 2], P[i * 2 + 1], t); worst = Math.max(worst, Math.hypot(w[0] - G[i * 4], w[1] - G[i * 4 + 1], w[2] - G[i * 4 + 2])); } return worst;
+};
+for (const v in VIEWS) { pose(20, v); render(); } await new Promise(r => setTimeout(r, 200));   // builds every shader before the first real frame
+let view = Q.get('view'); const frozen = Q.has('t') ? +Q.get('t') : null; if (Q.has('clean')) $('keys').remove(); $('wait').remove();
+let before = 0, gap = 0; window.sink = (from = 5, to = -1.5, seconds = 30) => new Promise(tell => { slowest = gap = 0; dusk = [from, to, performance.now(), seconds, tell]; });
+addEventListener('keydown', e => { view = Object.keys(VIEWS)[e.key - 1] ?? view; dusk = e.key === 's' ? null : dusk; if (e.key === 's') sink(); });
+if (!Q.has('manual')) renderer.setAnimationLoop(now => {
+  gap = Math.max(gap, now - before); before = now; pose(frozen ?? 20 + now / 1000, view ?? Object.keys(VIEWS)[Math.floor(now / 1e4) % 5], true); render();   // a tour of the views, until a key picks one
+  if (dusk?.[4] && performance.now() - dusk[2] > dusk[3] * 1000) { dusk[4]({ longestFrame: gap, longestLightSlice: slowest }); dusk[4] = null; }   // the sun stays down
+});
+window.ready = true;
+</script>

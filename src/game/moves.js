@@ -1,0 +1,49 @@
+// TRICKS AND CONTROLS: the four things your hands do, and every trick with its button, one ride at a time, made from the one table the rides use themselves (rules/tricks.js). T opens it anywhere.
+//   const moves = new Moves({leave})     moves.open('board' | 'bike' | 'wave')     moves.key(code) -> true     moves.on
+//   const names = new Names()            names.update(dt, news, ride) -> 'Kickflip + Indy' while it is fresh, else ''
+import './pages.css';
+import {TRICKS, SLIDES} from '../rules/tricks.js';
+import {seg, choose, cap, caps, hand, recap} from './glyphs.js';
+const RIDES = [['board', 'Skate', 'skate'], ['wave', 'Surf', 'surf'], ['bike', 'Bike', 'bike']];
+// what the hands do: keys, the word, one more thing worth knowing
+const LAND = [['left right', 'Steer', 'Spins you in the air'], ['sink', 'Hold, let go to jump', 'Longer jumps higher'], ['more', 'Go faster', 'Hold it down'], ['less', 'Slow down', 'Hold it to stop and sit']];
+const BASICS = {board: LAND, bike: LAND, wave: [['left right', 'Down and up the wave', 'Turns you in the air'], ['sink', 'Hold to drop, let go to climb', 'Longer flies off the top'], ['more', 'Race ahead', 'Paddles on between waves'], ['less', 'Wait for the wave', 'It closes over you']]};
+const NOTE = {board: 'Jump beside a curb, a wall or a bench and you slide on it. For the roof of a parked car, hold {sink} longer and steer at it. Tricks work behind the cargo bike and down the long stairs too.', bike: 'Jump beside a log, a wall or a wooden rail and you ride along on it. The waves of the trail throw you high on their own. Hold {sink} in the air for an easy trick.', wave: 'Hold the key for the floater or the tail slide and you ride on along the edge of the wave. Inside the hollow wave, hold {sink} to run your hand along the wall.'};
+const REST = [['look', 'Look around'], ['picture', 'Take a picture'], ['fog', 'Fog'], ['music', 'Music'], ['tricks', 'This page'], ['pause', 'Pause']];
+const matrix = (name, list, edges) => `<table><tr><th>${name}</th><th>On its own</th><th>with ${cap('left')}</th><th>with ${cap('right')}</th><th>${cap('more')} first</th>${edges ? `<th>On an edge${edges.some(s => s.dir) ? `<small> with ${cap('left')}${cap('right')}</small>` : ''}</th>` : ''}</tr>${[0, 1, 2, 3].filter(b => list.some(t => t.b === b)).map(b => `<tr><th scope="row">${cap('trick' + b)}</th>${['', 'left', 'right', 'up'].map(d => { const name = q => list.find(t => t.b === b && t.dir === q)?.name ?? ''; return `<td>${d && name(d) === name('') ? '' : name(d)}</td>`; }).join('')}${edges ? `<td>${edges.filter(s => s.b === b).map(s => s.dir ? `<small>${s.name}</small>` : s.name).join('')}</td>` : ''}</tr>`).join('')}</table>`;
+const TABLE = {board: () => matrix('Tricks', TRICKS.board, SLIDES.board), bike: () => matrix('Tricks', TRICKS.bike, SLIDES.bike.map(s => s.id === 'ride' ? {...s, name: 'Ride on top'} : s)), wave: () => matrix('On the wave', TRICKS.wave) + matrix('In the air', TRICKS.air)};
+export class Moves {
+  constructor({leave = () => {}} = {}) {
+    this.on = false; this.leave = leave; this.ride = ''; const e = this.el = document.createElement('div'); e.id = 'moves'; e.className = 'page'; e.setAttribute('role', 'dialog'); e.setAttribute('aria-label', 'Tricks and controls');
+    e.innerHTML = `<div class="sheet"><header><h2>Tricks and controls</h2>${seg('kind', 'Ride', RIDES, 'now')}</header><div class="basics"></div><p class="note"></p><div class="glass grid"></div><footer><p class="rest"></p><p class="also"></p><button type="button" class="leave" tabindex="-1">Done${cap('pause', 'arrows')}</button></footer></div>`; document.body.append(e);
+    e.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.v) this.show(b.dataset.v); else this.close(); });
+  }
+  show(ride) {
+    if ([...(navigator.getGamepads?.() ?? [])].some(p => p?.connected) && hand.now !== 'letters') hand.now = 'pad'; const e = this.el, q = s => e.querySelector(s); this.ride = ride; choose(q('.seg'), ride); recap(q('footer'));
+    q('.basics').innerHTML = BASICS[ride].map(([k, words, more]) => `<div class="glass"><span>${caps(k)}</span><b>${words}</b><p>${more}</p></div>`).join(''); q('.note').innerHTML = NOTE[ride].replace(/\{(\w+)\}/g, (_, k) => cap(k)); q('.grid').innerHTML = TABLE[ride](); q('.grid').className = 'glass grid ' + ride;
+    q('.rest').innerHTML = REST.map(([k, words]) => `<span>${cap(k)}${words}</span>`).join(''); q('.also').innerHTML = hand.now === 'pad' ? 'The keyboard works at the same time.' : hand.now === 'letters' ? 'The arrow keys work like A, D and W, and Z X C V like J K L I. A controller works too.' : 'A, D and W work like the arrow keys, and J K L I like Z X C V. A controller works too.';
+  }
+  open(ride = 'board') { this.on = true; this.show(ride); this.el.scrollTop = 0; this.el.classList.add('on'); }
+  close() { this.on = false; this.el.classList.remove('on'); document.activeElement?.blur?.(); this.leave(); }
+  key(code) {
+    const i = RIDES.findIndex(r => r[0] === this.ride), step = d => this.show(RIDES[(i + d + 3) % 3][0]);
+    if (/^(ArrowRight|KeyD|Tab)$/.test(code)) step(1); else if (/^(ArrowLeft|KeyA)$/.test(code)) step(-1); else if (/^(ArrowDown|KeyS)$/.test(code)) this.el.scrollBy({top: innerHeight * .4, behavior: 'smooth'}); else if (/^(ArrowUp|KeyW)$/.test(code)) this.el.scrollBy({top: -innerHeight * .4, behavior: 'smooth'}); else if (/^(Escape|KeyT|KeyP|Space|Enter|Pad(sink|pause|tricks|trick1))$/.test(code)) this.close(); return true;
+  }
+}
+/* ---- the name of what you have just done, small, below the rider. One jump is one line: Kickflip + Indy ---- */
+const FRESH = 1.5, TURNS = new Set(Object.values(TRICKS).flat().filter(t => t.whole?.[0]).map(t => t.name));   // these turn the rider themselves: no "360" after them
+export class Names {
+  constructor() { this.reset(); }
+  reset() { this.list = []; this.t = 9; this.up = false; this.low = 9; this.next = true; this.text = ''; }
+  put(s) { if (this.next || !this.up && this.low > .5 && this.t > .9) this.list.length = 0; this.next = false; if (this.list.at(-1) !== s) this.list.push(s); this.t = 0; }
+  update(dt, news, ride) {
+    this.t += dt; const up = !!ride.air || ride.mode === 'slide'; if (up && !this.up && this.low > .45) this.next = true; this.low = up ? 0 : this.low + dt; this.up = up;   // whoever takes off again at once goes on with the same line
+    for (const n of news) {
+      if ((n.what === 'style' || n.what === 'slide') && n.label) this.put(n.label);
+      else if (n.what === 'style name' && n.label && this.list.length) { this.list[this.list.length - 1] = n.label; this.t = 0; }   // Space held on: the flip has become a grab
+      else if (n.what === 'land') { const half = Math.round(Math.abs(n.spin ?? 0) / 180) * 180; if (half && !this.list.some(s => TURNS.has(s))) this.put(String(half)); if (this.list.length) this.t = Math.min(this.t, FRESH * .35); }
+      else if (n.what === 'cut') this.list.pop(); else if (n.what === 'stumble') this.list.length = 0;
+    }
+    if (this.t > FRESH && !(ride.style >= 0 && ride.style < 1) && ride.mode !== 'slide') this.list.length = 0; return this.text = this.list.join(' + ');
+  }
+}

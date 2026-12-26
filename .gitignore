@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.wrangler/
+.DS_Store
+*.wav
+# copied from reference/band by every build
+public/band/
+# made by the tools
+data/raw/
+shots/
+checks.json

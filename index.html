@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sunset Ride</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='s' x2='0' y2='1'%3E%3Cstop stop-color='%237f69ad'/%3E%3Cstop offset='.62' stop-color='%23f28f58'/%3E%3C/linearGradient%3E%3CclipPath id='r'%3E%3Crect width='32' height='32' rx='7.5'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg clip-path='url(%23r)'%3E%3Crect width='32' height='32' fill='url(%23s)'/%3E%3Ccircle cx='16' cy='18.5' r='7.2' fill='%23ffe7a8'/%3E%3Crect y='20' width='32' height='12' fill='%23234657'/%3E%3Cpath d='M9.5 23.6h13M12 26.8h8M14 29.8h4' stroke='%23ffb670' stroke-width='1.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E">
+<meta name="description" content="Skate from Sutro Tower down to the ocean, surf Ocean Beach, ride a mountain bike through Golden Gate Park to a concert. A calm game of the real Outer Sunset in San Francisco, at sunset or in the fog.">
+<meta name="theme-color" content="#e9a06a">
+<meta property="og:title" content="Sunset Ride">
+<meta property="og:type" content="website">
+<meta property="og:description" content="Skate, surf and bike through the real Outer Sunset, San Francisco, always at sunset or in the fog. Free, in the browser.">
+<meta property="og:url" content="https://sunsetride.online/">
+<meta property="og:image" content="https://sunsetride.online/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Sutro Tower at sunset, the city below it and the Pacific behind.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://sunsetride.online/">
+<link rel="preload" href="./fonts/overpass-700.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+/* only what the first picture needs. Menus, tips and pages: src/game/pages.css */
+@font-face { font-family: Overpass; font-weight: 600; src: url(./fonts/overpass-600.woff2) format('woff2'); }
+@font-face { font-family: Overpass; font-weight: 700; src: url(./fonts/overpass-700.woff2) format('woff2'); }
+@font-face { font-family: Overpass; font-weight: 800; src: url(./fonts/overpass-800.woff2) format('woff2'); }
+:root { --ui: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif; --road: Overpass, "Helvetica Neue", Arial, sans-serif; --letters: 1; --ink: #fffaf2; --dark: #26141b; --accent: #ff9a4d; }
+html, body { margin: 0; height: 100%; background: #e9a06a; overflow: hidden; }
+canvas { display: block; }
+#still { position: fixed; inset: 0; background: linear-gradient(#8f7fb8, #e58f86 34%, #f5a963 52%, #f7c981 57%, #6d5a4a 72%, #3a342c); transition: opacity 1.6s ease; pointer-events: none; }
+#still i { position: absolute; inset: 0; background: url(./still.jpg) center / auto 100%; }   /* as high as the window, like the living picture; it is 2.4 times as wide as high */
+@media (min-aspect-ratio: 12/5) { #still i { background-size: cover; } }
+#words { position: fixed; inset: 0; pointer-events: none; font-family: var(--ui); color: var(--ink); -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
+#words > div { position: absolute; opacity: 0; transition: opacity .7s ease; }
+#words > div.on, body.starting #shade { opacity: 1; }
+#shade { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .7s ease; background: radial-gradient(46vw 78vh at 77vw 46vh, rgba(58, 24, 44, .46), rgba(62, 26, 44, .30) 45%, rgba(66, 28, 44, .10) 76%, rgba(66, 28, 44, 0)); }
+#title { left: 50vw; top: 0; bottom: 0; width: min(43vw, 660px); display: flex; flex-direction: column; justify-content: center; font-size: calc(min(clamp(13.5px, 1.2vw, 20px), 2.25vh) * min(var(--letters), 1.3)); }
+#title h1 { margin: 0 0 0 -.05em; font-weight: 700; font-size: min(8.3vw, 17vh, 127px); line-height: 1; letter-spacing: -.035em; white-space: nowrap; text-shadow: 0 .02em .28em rgba(43, 18, 22, .30); }
+#evening:empty { display: none; }
+#under { position: relative; min-height: 23.6em; }
+/* the wait: a bar that fills at an even pace, and the street sign that travels along with it (src/game/progress.js). Until the first script runs it creeps by itself */
+#load { position: absolute; inset: 0 0 auto 0; padding-top: 1.1em; transition: opacity .45s ease; } #words:not(.loading) #load { opacity: 0; }
+#load .lane { margin: 0 5.38em; } #load .plate { transform: translateX(0); } #load .sign { position: relative; transform: translateX(-50%); min-width: 0; width: 8.4em; height: 1.72em; padding: .42em 0 0; font-size: 1.28em; overflow: hidden; white-space: nowrap; }
+#load .roll { display: block; } #load .roll b { display: block; height: 1.72em; font-weight: 700; } #load .sign::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 .055em #17171a, inset 0 0 0 .3em #f7f6f1; }
+#load .track { height: .62em; margin-top: .85em; border-radius: 1em; overflow: hidden; background: rgba(255, 250, 242, .30); box-shadow: 0 0 0 1px rgba(43, 18, 22, .10), 0 .1em .9em rgba(43, 18, 22, .22); }
+#load .track i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #fff6e6, #ffb066); transform: scaleX(0); transform-origin: 0 50%; animation: creep 4s cubic-bezier(.2, .7, .4, 1) forwards; } @keyframes creep { to { transform: scaleX(.055); } }
+#load .ends { display: flex; justify-content: space-between; margin: .7em 0 0; font-weight: 600; font-size: .98em; color: rgba(255, 250, 242, .88); text-shadow: 0 0 .5em rgba(43, 18, 22, .45); }
+.sign { display: inline-block; box-sizing: border-box; background: #f7f6f1; color: #17171a; font-family: var(--road); font-weight: 700; font-size: calc(clamp(20px, 2.1vw, 34px) * var(--letters)); line-height: 1; letter-spacing: .015em; padding: .42em .7em .30em; border-radius: .16em; box-shadow: inset 0 0 0 .055em #17171a, inset 0 0 0 .02em #f7f6f1, 0 .1em .5em rgba(43, 18, 22, .35); min-width: 7.4em; text-align: center; }
+</style>
+</head>
+<body class="starting">
+<div id="still"><i></i></div>
+<div id="shade"></div>
+<div id="words" class="loading">
+<div id="title" class="on"><h1>Sunset Ride</h1><p class="when"><button type="button" id="evening" data-row="evening" tabindex="-1"></button><span>Outer Sunset, San Francisco</span></p><div id="under"><div id="load" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="lane"><div class="plate"><span class="sign"><span class="roll"><b>5TH AVE</b><b>6TH AVE</b><b>7TH AVE</b><b>8TH AVE</b><b>9TH AVE</b><b>10TH AVE</b><b>11TH AVE</b><b>12TH AVE</b><b>FUNSTON AVE</b><b>14TH AVE</b><b>15TH AVE</b><b>16TH AVE</b><b>17TH AVE</b><b>18TH AVE</b><b>19TH AVE</b><b>20TH AVE</b><b>21ST AVE</b><b>22ND AVE</b><b>23RD AVE</b><b>24TH AVE</b><b>25TH AVE</b><b>26TH AVE</b><b>27TH AVE</b><b>28TH AVE</b><b>29TH AVE</b><b>30TH AVE</b><b>31ST AVE</b><b>32ND AVE</b><b>33RD AVE</b><b>34TH AVE</b><b>35TH AVE</b><b>36TH AVE</b><b>37TH AVE</b><b>38TH AVE</b><b>39TH AVE</b><b>40TH AVE</b><b>41ST AVE</b><b>42ND AVE</b><b>43RD AVE</b><b>44TH AVE</b><b>45TH AVE</b><b>46TH AVE</b><b>47TH AVE</b><b>48TH AVE</b></span></span></div></div><div class="track"><i></i></div><p class="ends"><span>Sutro Tower</span><span>Ocean Beach</span></p></div><div id="start"></div></div></div>
+<div id="line"></div>
+<div id="cross"><span class="sign"></span></div>
+<div id="tip"><p><i class="tick"></i><span></span></p><i class="bar"></i></div>
+<div id="trick"></div>
+<div id="stretch"></div>
+<div id="score"><b></b><small></small></div>
+<div id="rest"></div>
+<div id="note"><p></p></div>
+</div>
+<script type="module" src="/src/entry.js"></script>
+</body>
+</html>

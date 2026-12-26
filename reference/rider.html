@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sunset Ride: one rider, three rides</title><link rel="icon" href="data:,">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#eab291}canvas{display:block}#wait{position:fixed;inset:0;display:grid;place-items:center;color:#fff;font:600 20px ui-rounded,system-ui;text-shadow:0 1px 6px #4028}#tag,#ms{position:fixed;bottom:18px;color:#fff;text-shadow:0 1px 6px #4028}#tag{left:22px;font:600 18px ui-rounded,system-ui}#ms{right:18px;font:11px ui-monospace,Menlo,monospace;opacity:.85}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.tsl.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script></head>
+<body><div id="wait">Building the rider. The first time takes a few seconds.</div><div id="tag"></div><div id="ms"></div>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import * as TSL from 'three/tsl';
+import { ssao } from 'three/addons/tsl/display/SSAONode.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+const { Fn, attribute, uniform, float, vec2, vec3, color, mix, smoothstep: ss, clamp: sat, select, texture, positionView, positionWorld, positionLocal, positionGeometry, positionViewDirection, normalView, normalWorld, cameraPosition, cameraViewMatrix } = TSL;
+
+/* ============================ RIDER KIT: copy from here ============================
+   Lift it whole: everything between the two markers needs only the imports above. New tricks are a few lines in TABLE.
+   Axes: +z travel, +y up, +x the rider's left when facing travel. Meters, seconds, degrees.
+   const rider = new Rider(), board = new Skateboard();  scene.add(rider.mesh, board.mesh);          one mesh each. new Rider(true) wears the wetsuit
+   each frame:  const p = sample('ollie', t);  board.place(matrix, { spin, flip: p.flip[0] });  rider.pose(p, matrix, board);          see frame() below
+
+   In a game nothing runs on a clock: a crouch lasts as long as the key is held, the jump decides the air, the ground decides the landing.
+     t = playhead('ollie', key ? { held } : air ? { since, left } : { down });      seconds: key held | since take-off, until touchdown | since touchdown
+     sample('ollie', t, p, true);  if (down >= 0) bounce(p, down, impact);          true: no built-in height or landing. impact: falling speed in m/s
+     board.place(matrix, { spin, flip: p.flip[0], tilt });  rider.pose(p, matrix, board);          tilt leans the deck into a turn, the wheels stay on the road
+   When the state changes, let the difference between the two poses fade over about 60 ms. Your own light: Rider.mat = kitMaterial({ rim, shadow }) before the first Rider */
+
+// ---------- small math
+const { sin, cos, abs, min, max, sqrt, exp, floor, ceil, sign, PI } = Math, TAU = PI * 2, RAD = PI / 180;
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), M = () => new THREE.Matrix4(), UP = V(0, 1), ONE = V(1, 1, 1);
+const clamp = (x, a = 0, b = 1) => min(b, max(a, x)), lerp = (a, b, f) => a + (b - a) * f, ease = x => (x = clamp(x), x * x * (3 - 2 * x)), len = (x, y, z = 0) => sqrt(x * x + y * y + z * z), bell = (x, c, w) => exp(-(((x - c) / w) ** 2));
+const sum = (a, ...r) => { const v = a.clone(); for (let i = 0; i < r.length; i += 2) v.addScaledVector(r[i], r[i + 1]); return v; };   // a + b*k + c*l + ...
+const cross = (a, b) => V().crossVectors(a, b), to = (a, b) => V().subVectors(b, a), mul = (...m) => m.reduce((a, b) => a.multiply(b), M()), shift = (x, y, z) => M().makeTranslation(x, y, z), rotX = a => M().makeRotationX(a), rotZ = a => M().makeRotationZ(a);
+const turnTo = (yaw, tilt, roll) => Q().setFromEuler(new THREE.Euler(tilt * RAD, yaw * RAD, roll * RAD, 'YXZ'));
+/** number tables are text: rows split by |, in thousandths (so millimeters) */
+const mm = s => s.split('|').map(r => r.trim().split(/\s+/).map(x => x / 1000));
+/** a smooth curve through [x, y] keys: cubic with monotone slopes, so it never overshoots a key and hangs at every extreme. It shapes bodies as well as motion. l, r: slope before and after each key */
+const curve = keys => { const n = keys.length, s = keys.map((k, i) => i < n - 1 ? (keys[i + 1][1] - k[1]) / (keys[i + 1][0] - k[0]) : 0), m = keys.map((k, i) => { const a = s[i - 1], b = s[i]; return i && i < n - 1 && a * b > 0 ? 2 * a * b / (a + b) : 0; }); return { keys, l: m, r: [...m] }; };
+const read = ({ keys, l, r }, t) => { const n = keys.length; if (t <= keys[0][0]) return keys[0][1]; if (t >= keys[n - 1][0]) return keys[n - 1][1]; let i = 0; while (t > keys[i + 1][0]) i++; const [a, x] = keys[i], [b, y] = keys[i + 1], h = b - a, u = (t - a) / h, v = 1 - u; return v * v * (1 + 2 * u) * x + u * u * (3 - 2 * u) * y + h * u * v * (v * r[i] - u * l[i + 1]); };
+const steps = (a, b, n) => Array.from({ length: n }, (_, i) => lerp(a, b, i / (n - 1)));
+
+// ---------- Kit: everything a rider or a ride is made of, merged into ONE mesh (one draw call)
+/** a surface. two + paint(x,y,z,u,v): second color wherever paint > 0, given as a distance in meters so the shader can draw a crisp edge */
+const look = (c, o = {}) => ({ c: new THREE.Color(c), d: new THREE.Color(o.two ?? c), rough: .9, metal: 0, rib: 0, fuzz: 0, ...o });
+class Kit {
+  a = { position: [], normal: [], color: [], color2: [], aux: [], mat: [] }; P = this.a.position; N = this.a.normal; I = []; n = 0; grid = {}; part = {};
+  vert(p, u, v, l) { const a = this.a; a.position.push(...p); a.normal.push(0, 1, 0); a.color.push(...l.c); a.color2.push(...l.d); a.aux.push(...(l.rib < -.5 ? p : [u, v, l.paint?.(...p, u, v) ?? -1])); a.mat.push(l.rough, l.metal, l.rib, l.fuzz); this.n++; }
+  own(name, s) { (this.part[name] ??= []).push([s, this.n]); }
+  /** a tube of nu rings x nv points. shape [nu, fn(ring, angle) -> xyz]: a rigid piece of part `name`. shape [nu]: a live tube, its rings are rewritten every frame */
+  tube(name, [nu, fn, grad], nv, lk, loop) {
+    const s = this.n, w = nv + 1, g = { s, nu, nv, loop, c: [] };               // one spare column, because the seam needs its own u
+    for (let j = 0; j <= nv; j++) { const a = j % nv / nv * TAU; g.c[j] = cos(a); g.c[j + w] = sin(a); }
+    for (let i = 0; i < nu; i++) for (let j = 0; j <= nv; j++) this.vert(fn ? fn(i, j % nv / nv * TAU) : [0, 0, 0], j / nv, i / (nu - 1), lk.call ? lk(i) : lk);
+    for (let i = 0; i < nu - !loop; i++) for (let j = 0; j < nv; j++) { const a = s + i * w + j, b = s + (i + 1) % nu * w + j; this.I.push(a, a + 1, b, a + 1, b + 1, b); }
+    if (fn) { this.normals(g); if (grad) for (let k = s * 3; k < this.n * 3; k += 3) { const d = grad(this.P.slice(k, k + 3)), l = len(...d) || 1; d.forEach((x, q) => this.N[k + q] = x / l); } this.own(name, s); } else this.grid[name] = g;
+  }
+  normals({ s, nu, nv, loop }, end = nu) {
+    const { P, N } = this, w = nv + 1;
+    for (let i = 0; i < end; i++) {
+      const a0 = s + (loop ? (i + nu - 1) % nu : max(0, i - 1)) * w, b0 = s + (loop ? (i + 1) % nu : min(nu - 1, i + 1)) * w, r = s + i * w;
+      for (let j = 0; j < nv; j++) {
+        const a = (a0 + j) * 3, b = (b0 + j) * 3, c = (r + (j + nv - 1) % nv) * 3, d = (r + (j + 1) % nv) * 3, k = (r + j) * 3;
+        const tx = P[b] - P[a], ty = P[b + 1] - P[a + 1], tz = P[b + 2] - P[a + 2], qx = P[d] - P[c], qy = P[d + 1] - P[c + 1], qz = P[d + 2] - P[c + 2];
+        const x = qy * tz - qz * ty, y = qz * tx - qx * tz, z = qx * ty - qy * tx, l = 1 / (sqrt(x * x + y * y + z * z) || 1); N[k] = x * l; N[k + 1] = y * l; N[k + 2] = z * l;
+      }
+      for (let q = 0; q < 3; q++) N[(r + nv) * 3 + q] = N[r * 3 + q];
+    }
+  }
+  /** move a rigid part. bend(z) optionally blends toward a second matrix (the toe of a shoe) */
+  place(name, m, m2, bend) {
+    const { P, N, P0, N0 } = this, e = m.elements, f = m2?.elements;
+    for (const [s, t] of this.part[name]) for (let k = s * 3; k < t * 3; k += 3) {
+      const x = P0[k], y = P0[k + 1], z = P0[k + 2], a = N0[k], b = N0[k + 1], c = N0[k + 2], w = f ? bend(z) : 0;
+      for (let q = 0; q < 3; q++) {
+        let A = e[q], B = e[q + 4], C = e[q + 8], D = e[q + 12]; if (w) { A += (f[q] - A) * w; B += (f[q + 4] - B) * w; C += (f[q + 8] - C) * w; D += (f[q + 12] - D) * w; }
+        P[k + q] = A * x + B * y + C * z + D; N[k + q] = A * a + B * b + C * c;
+      }
+    }
+  }
+  build(material) {
+    const g = new THREE.BufferGeometry(), a = this.a; a.crease = Array(this.n).fill(0); for (const k in a) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(a[k]), a[k].length / this.n));
+    this.live = ['position', 'normal', 'crease'].map(k => g.attributes[k].setUsage(THREE.DynamicDrawUsage)); [this.P, this.N, this.crease] = this.live.map(k => k.array); this.P0 = this.P.slice(); this.N0 = this.N.slice(); g.setIndex(this.I); this.a = null;
+    const m = new THREE.Mesh(g, material); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; return m;
+  }
+  commit() { for (const a of this.live) a.needsUpdate = true; }
+}
+/** rigid shapes: a turned profile [[along, radius]...] on an axis; a rounded rod; a loft of flat-bottomed sections along z, closed at both ends, rows [z, half width, bottom, top, squareness] */
+const turn = (a, dir, prof) => { const T = dir.clone().normalize(), U = cross(abs(T.y) > .9 ? V(1) : UP, T).normalize(), W = cross(T, U); return [prof.length, (i, th) => [...sum(a, T, prof[i][0], U, cos(th) * prof[i][1], W, sin(th) * prof[i][1])]]; };
+const rod = (a, b, r, q = r) => { const d = to(a, b), L = d.length(), e = min(r * .5, L * .2); return turn(a, d, [[0, 1e-4], [0, r * .75], [e, r], [L - e, q], [L, q * .75], [L, 1e-4]]); };
+const loft = rows => [rows.length + 2, (i, th) => { let [z, w, lo, hi, q = 1] = rows[clamp(i - 1, 0, rows.length - 1)]; if (!i || i > rows.length) { w = 1e-4; lo = (lo + hi) / 2 - w; hi = lo + 2 * w; } const c = cos(th), s = sin(th); return [sign(c) * abs(c) ** q * w, (lo + hi) / 2 + sign(s) * abs(s) ** q * (hi - lo) / 2, z]; }];
+
+// ---------- sculpting: signed-distance shapes, and a ball that is shrink-wrapped onto them ray by ray. Makes the head, the hair and the wetsuit hood
+const ell = (x, y, z, a, b, c) => { const k = len(x / a, y / b, z / c), q = len(x / a / a, y / b / b, z / c / c); return q ? k * (k - 1) / q : -min(a, b, c); };
+const cap = (x, y, z, a, b, ra, rb) => { const d = b.map((v, k) => v - a[k]), t = clamp(((x - a[0]) * d[0] + (y - a[1]) * d[1] + (z - a[2]) * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2)); return len(x - a[0] - d[0] * t, y - a[1] - d[1] * t, z - a[2] - d[2] * t) - lerp(ra, rb, t); };
+const fuse = (a, b, k) => min(a, b) - (max(k - abs(a - b), 0) / k) ** 2 * k / 4, carve = (a, b, k) => -fuse(-a, b, k);
+/** the mesh is finest at its pole: on the nose, or on the crown */
+const wrap = (f, nu, crown, bias = 1) => [nu, (i, th) => { const a = 1e-3 + (PI - 2e-3) * (i / (nu - 1)) ** bias, u = sin(a) * cos(th), v = sin(a) * sin(th), w = cos(a), d = crown ? [u, w, v] : [-u, v, w]; let r = .26; for (let k = 0; k < 70; k++) r -= .6 * f(...d.map(c => c * r)); return d.map(c => c * r); },
+  p => p.map((_, k) => { const a = [...p], b = [...p]; a[k] += .0015; b[k] -= .0015; return f(...a) - f(...b); })];
+
+// ---------- material: one shader for cloth, skin, rubber, metal and paint, driven by vertex attributes
+/** tiling value noise baked once: far cheaper per pixel than noise functions. r,g,b have detail, a is smooth */
+const NZ = (() => { const n = 256, d = new Uint16Array(n * n * 4), r = (x, y, s, k) => { const h = sin((x % s) * 127.1 + (y % s) * 311.7 + k * 74.7 + s) * 43758.5453; return h - floor(h); };
+  d.forEach((_, i) => { const c = i & 3, o = c < 3 ? 5 : 1; let v = 0, a = .5; for (let k = 0, s = c ? 8 : 4; k < o; k++, s *= 2, a *= .5) { const x = (i >> 2) % n / n * s, y = floor((i >> 2) / n) / n * s, X = floor(x), Y = floor(y), u = ease(x - X), w = ease(y - Y); v += a * lerp(lerp(r(X, Y, s, c), r(X + 1, Y, s, c), u), lerp(r(X, Y + 1, s, c), r(X + 1, Y + 1, s, c), u), w); } d[i] = THREE.DataUtils.toHalfFloat(v / (1 - .5 ** o)); });
+  return Object.assign(new THREE.DataTexture(d, n, n, THREE.RGBAFormat, THREE.HalfFloatType), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true }); })(), noise = p => texture(NZ, p);
+const edge = d => sat(d.div(d.fwidth().max(1e-5)).add(.5), 0, 1), blob = (a, b) => a.mul(a).add(b.mul(b)).negate().exp();   // edge: the zero line of a distance, sharp at any size
+/** push the surface normal by a height in meters, using screen derivatives (works on any mesh) */
+const bumped = (h, n = normalView) => { const px = positionView.dFdx(), py = positionView.dFdy(), a = py.cross(n), b = n.cross(px), d = px.dot(a); return d.abs().mul(n).sub(d.sign().mul(h.dFdx().mul(a).add(h.dFdy().mul(b)))).normalize(); };
+/** eyes, brows, mouth and blush drawn in head space, so they stay crisp and cost no polygons */
+const facePaint = (skin, p) => {
+  const x = p.x.abs(), y = p.y, front = ss(.02, .05, p.z), draw = (c, rgb, d, k = 1) => mix(c, vec3(...rgb), edge(d).mul(front).mul(k)), X = x.sub(.0365);
+  const eye = float(1).sub(vec2(X.div(.016), y.sub(.003).div(.0115)).length()).mul(.012), iris = vec2(x.sub(.035), y.sub(.0045)).length(), arc = (y0, bow, half, w) => float(half).sub(X.abs()).min(float(w).sub(y.sub(y0).add(X.mul(X).mul(bow)).abs()));
+  let c = skin.mul(mix(vec3(1), vec3(1.25, .74, .66), blob(x.sub(.052).div(.026), y.add(.03).div(.022)).mul(.55).mul(front)));
+  c = draw(c, [.93, .90, .86], eye); c = draw(c, [.13, .055, .026], float(.0104).sub(iris).min(eye)); c = draw(c, [.012, .008, .008], float(.006).sub(iris).min(eye));
+  c = draw(c, [1, 1, 1], float(.0024).sub(vec2(p.x.sub(p.x.sign().mul(.035)).sub(.0032), y.sub(.0082)).length()));
+  c = draw(c, [.05, .025, .02], arc(.014, 36, .0185, .0021)); c = draw(c, [.045, .026, .018], arc(.0343, 16, .0215, .0042));
+  return draw(c, [.20, .06, .05], float(.0014).sub(y.add(.056).sub(p.x.mul(p.x).mul(14)).abs()).min(float(.0185).sub(x)), .85);
+};
+/** rim: color of the light that wraps the edges (a node, so it may depend on where the sun is). shadow: fn(shadow) -> node, to add a shadow map of your own */
+export function kitMaterial({ rim = vec3(1, .72, .62), shadow } = {}) {
+  const m = new THREE.MeshStandardNodeMaterial(), aux = attribute('aux', 'vec3'), k = attribute('mat', 'vec4'), face = k.z.lessThan(-.5);
+  // mat.z picks the detail: > 1 knitted ribs per turn, .1 to .5 soft cloth folds, -1 face
+  const ph = aux.x.mul(k.z).mul(TAU), rib = ph.sin().mul(select(k.z.greaterThan(1), ss(2.2, .7, ph.fwidth()), 0)), w = aux.xy.mul(vec2(1, 1.1)).add(vec2(aux.y.mul(.5), 0));
+  const fold = noise(w).a.sub(noise(w.add(vec2(.021, .017))).a).abs().mul(select(k.z.greaterThan(.1).and(k.z.lessThan(1)), k.z.mul(.05), 0));
+  const c = mix(attribute('color', 'vec3'), attribute('color2', 'vec3'), select(face, 0, edge(aux.z))).mul(rib.mul(.1).add(1)).mul(attribute('crease', 'float').mul(.55).oneMinus());
+  m.colorNode = select(face, facePaint(c, aux), c); m.roughnessNode = k.x; m.metalnessNode = k.y; m.normalNode = bumped(rib.mul(.0011).add(fold));
+  if (shadow) m.receivedShadowNode = shadow;
+  m.emissiveNode = m.colorNode.mul(rim).mul(normalView.dot(positionViewDirection).abs().oneMinus().pow(2.6).mul(k.w));   // the soft bloom of cloth fibers at grazing angles
+  return m;
+}
+
+// ---------- the rider
+const BONE = { thigh: .43, shin: .425, upper: .27, fore: .25, spine: .50, chest: .365, hip: .088, shoulder: .155 };
+/** body shapes in mm. Torso: the turned-in hem ring by ring, then keys of height on the spine, half width, front, back. Limbs: t, radius, with t 0 at the hip or shoulder, 500 at the joint, 1000 at the end */
+const body = (hem, keys, from, n) => { const k = mm(keys), T = [1, 2, 3].map(i => { const c = curve(k.map(r => [r[0], r[i]])); return steps(from, .512, 65).map(s => read(c, s)); }), at = (i, s) => { const f = clamp((s - from) / (.512 - from)) * 64, j = min(63, floor(f)); return lerp(T[i][j], T[i][j + 1], f - j); }; return { at, rings: [...mm(hem), ...steps(from, .512, n).map(s => [s, at(0, s), at(1, s), at(2, s)])] }; };
+const STREET = {
+  torso: body('-100 166 131 139|-112 180 143 151|-108 186 148 156|-84 188 150 157|-60 185 147 154', '-52 191 152 159|-10 210 169 175|50 205 164 165|130 195 154 145|260 190 147 137|335 176 136 131|395 139 115 116|455 98 89 94|512 72 68 70', -.052, 34), weld: .055,
+  leg: curve(mm('-120 2|-115 35|-90 68|-50 90|0 101|100 106|250 101|420 90|500 89|600 87|780 84|920 88|1000 93')), arm: curve(mm('-340 30|-250 55|-120 73|0 81|120 80|300 71|500 65|700 61|860 63|910 54|1000 40')),
+};
+const SUIT = {
+  torso: body('-165 .1 .1 .1|-163 50 45 50|-152 88 73 84', '-130 122 96 115|-65 154 115 138|10 151 109 124|100 135 101 101|200 142 111 104|290 152 121 110|365 136 108 104|425 98 85 88|485 67 63 68|512 61 58 61', -.130, 26), weld: .05,
+  leg: curve(mm('-120 2|-115 30|-90 60|-50 80|0 91|100 95|250 86|400 67|500 63|700 61|860 46|1000 45')), arm: curve(mm('-340 25|-250 44|-120 56|0 61|120 59|300 50|500 44|620 44|850 34|1000 31')),
+};
+const T_LEG = steps(-.12, 1, 60), T_ARM = steps(-.34, .925, 56);
+const CUFF = mm('-24 49|-15 43|-3 42.5|13 41.5|18 38|6 33'), SEAT = mm('-162 .1 .1 .1|-160 45 40 50|-149 90 74 96|-128 122 97 127|-100 143 113 145|-70 152 121 151|-40 152 121 146|-10 148 118 138|30 142 114 126|55 130 100 110');
+const PALM = mm('0 24 20|18 27 21|18 34 20.5|18 41 19.5|17 43 18|11 42 15.5|6 37 11|2 12 3'), THUMB = mm('0 12|14 15.5|16 15|16 14|14 12.5|9 9|4 1');
+/** fingers from the thumb side: mm across the palm, mm past the knuckles, length, radius; then the shape of one: share of the length, share of the radius */
+const FINGERS = mm('30 -9 78 10.6|10 -4 88 11|-10 -6 82 10.6|-28 -15 64 9.4'), FINGER = mm('0 900|200 1030|220 980|190 980|170 920|130 830|60 580|15 80');
+/** soft cloth folds: diagonal ridges that fade in and out around the tube, never tidy rings. t along, x y around. A fold needs five rings of the mesh, or it turns into dashes */
+const wrinkle = (t, f, x, y) => (sqrt(sin(t * f + x * 2.3 + y * 1.2) ** 2 + .05) - .7) * (.5 + .5 * sin(t * f * .31 + x * 1.9 - y * 2.6));
+const side = [1, -1], Nn = [0, 0, 0];                                          // left, right; Nn: last normal found by a near() function
+
+export class Rider {
+  constructor(wet = false, colors = {}) {
+    const c = { top: 0xe9dcc4, rib: 0xdccdb2, legs: 0x687686, skin: 0xcb9576, hair: 0x2c1c15, beanie: 0xd8573a, shoe: 0xefe5d3, sole: 0xc78e5f, lace: 0xfaf3e6, ...(wet && { top: 0xb05a3c, legs: 0x2b3745, trim: 0x2b3745 }), ...colors }, K = this.kit = new Kit(), S = this.S = wet ? SUIT : STREET; this.wet = wet;
+    const skin = look(c.skin, { rough: .55, fuzz: .16 }), neo = (a, b, waist = 0) => look(a, { rough: .55, fuzz: .2, two: b, paint: (x, y, z, u, v) => max((.055 - min(u, 1 - u, abs(u - .5))) * .6, (waist - v) * .66) });   // wetsuit with side panels, dark below the waist
+    const top = wet ? neo(c.top, c.trim) : look(c.top, { fuzz: .5, rib: .25 }), leg = wet ? neo(c.legs, 0x3d4f61) : look(c.legs, { rough: .86, fuzz: .32, rib: .3 }), hem = look(c.rib, { rib: 60, fuzz: .5 }), cuff = look(c.rib, { rib: 26, fuzz: .5 });
+    K.tube('torso', [S.torso.rings.length], 40, wet ? neo(c.top, c.trim, .36) : i => i < 5 ? hem : top); K.tube('neck', [5], 16, wet ? top : skin);
+    for (const i of [0, 1]) {
+      K.tube('leg' + i, [T_LEG.length + 2], 24, leg); K.tube('arm' + i, [T_ARM.length + (wet ? 2 : 6)], 22, j => wet || j < T_ARM.length ? top : cuff);
+      K.tube('palm' + i, [PALM.length], 16, skin); FINGERS.forEach((_, f) => K.tube('finger' + i + f, [FINGER.length], 8, skin)); K.tube('thumb' + i, [THUMB.length], 9, skin); if (!wet) K.tube('string' + i, [7], 6, look(c.lace)); this.shoe('shoe' + i, c);
+    }
+    if (!wet) { K.tube('seat', [SEAT.length], 32, leg); K.tube('hood', [40], 16, top, true); }
+    this.sculpt(c, skin); this.mesh = K.build(Rider.mat ??= kitMaterial()); this.w = new Float32Array(K.n); this.wn = new Float32Array(K.n * 3);
+    const J = this.J = {}; for (const k of ['hip', 'chest', 'neck', 'head']) J[k] = V(); for (const k of ['hj', 'knee', 'ankle', 'ball', 'sh', 'elbow', 'wrist']) J[k] = [V(), V()]; for (const k of ['qp', 'qc', 'qh']) J[k] = Q(); J.footQ = [Q(), Q()];
+  }
+  shoe(n, c) {
+    const K = this.kit, up = look(c.shoe, { rough: .7, fuzz: .15 }), add = (rows, nv, l) => K.tube(n, loft(mm(rows)), nv, l);
+    if (this.wet) return add('-178 6 30 50|-172 30 12 90 800|-150 38 4 115 800|-110 40 3 125 850|-60 41 3 100 800|-20 45 3 74 750|20 50 3 58 720|60 49 4 47 720|90 38 6 38 750|106 16 10 28', 20, look(0x1d2129, { rough: .7, fuzz: .15 }));
+    add('-186 10 30 60|-181 32 20 92 800|-165 41 18 108 780|-130 45 18 118 800|-95 46 18 116 800|-60 47 18 102 780|-20 50 18 84 740|20 54 18 69 700|55 54 18 60 680|82 46 18 53 700|100 30 19 44 800|108 10 22 34', 22, up);
+    add('-196 8 8 22|-191 34 2 30 600|-170 45 0 31 500|-110 49 0 31 450|-40 53 0 31 450|20 60 0 31 450|60 60 1 32 450|92 49 4 34 500|112 30 8 36 600|119 8 14 30', 22, look(c.sole, { rough: .6 }));
+    add('-88 6 112 118|-82 24 104 128 700|-66 26 96 118 700|-50 24 90 106 700|-40 10 90 98', 12, up);
+    for (let k = 0; k < 4; k++) K.tube(n, rod(V(-.026, .101 - k * .0118, -.055 + k * .021), V(.026, .101 - k * .0118, -.055 + k * .021), .0056), 8, look(c.lace, { rough: .6 }));
+  }
+  /** head, hair and beanie are sculpted once in head space (face toward +z), then placed as rigid parts */
+  sculpt(c, skin) {
+    const K = this.kit, skull = (x, y, z) => { const a = abs(x); let d = fuse(ell(x, y - .032, z + .012, .083, .100, .102), ell(x, y + .040, z - .026, .059, .074, .068), .05); d = fuse(d, ell(a - .038, y + .026, z - .060, .030, .028, .030), .04); return fuse(d, ell(x, y + .092, z - .062, .024, .019, .022), .035); };
+    const head = (x, y, z) => { const a = abs(x); let d = carve(skull(x, y, z), ell(a - .036, y - .006, z - .118, .021, .015, .021), .022);             // eye sockets
+      d = fuse(d, cap(a, y, z, [0, .034, .089], [.045, .031, .076], .010, .008), .024);                                                                  // brow
+      d = fuse(d, cap(x, y, z, [0, .006, .095], [0, -.024, .1155], .0075, .0125), .016); d = fuse(d, ell(a - .011, y + .027, z - .103, .0085, .0075, .010), .010);   // nose
+      d = fuse(d, cap(a, y, z, [0, -.052, .0905], [.012, -.053, .087], .0062, .004), .012); d = fuse(d, cap(a, y, z, [0, -.0635, .0885], [.009, -.0635, .086], .0068, .005), .012);   // lips
+      return this.wet ? d : fuse(d, carve(ell(a + (z + .02) * .3 - .0865, y + .004, z + .016, .010, .031, .021), ell(a - .098, y + .002, z + .010, .010, .020, .013), .008), .010); };   // ears
+    const face = { ...skin, rib: -1 };
+    if (this.wet) { K.tube('head', wrap(head, 46, 0, 1.25), 40, face);
+      const hood = (x, y, z) => carve(fuse(skull(x, y, z), cap(x, y, z, [0, -.06, -.022], [0, -.15, -.036], .046, .056), .045) - .009, ell(x, y + .022, z - .115, .060, .075, .075), .022);
+      K.tube('head', wrap(hood, 84, 0), 56, look(c.legs, { rough: .6, fuzz: .18 }));
+      const at = (a, th) => { const d = [-sin(a) * cos(th), sin(a) * sin(th), cos(a)]; let r = .2; for (let k = 0; k < 50; k++) r -= .6 * head(...d.map(c => c * r)); return d.map(c => c * r); };   // the seal: a rolled edge along the line where the hood leaves the face
+      const line = Array.from({ length: 48 }, (_, i) => { let lo = .2, hi = 1.5; for (let k = 0; k < 14; k++) { const a = (lo + hi) / 2; hood(...at(a, i / 48 * TAU)) > 0 ? lo = a : hi = a; } return V(...at(lo, i / 48 * TAU)); });
+      for (let k = 0; k < 3; k++) { const old = line.map(p => p.clone()); line.forEach((p, i) => p.multiplyScalar(2).add(old[(i + 47) % 48]).add(old[(i + 1) % 48]).multiplyScalar(.25)); }
+      return K.tube('head', [48, (i, th) => { const p = line[i], t = to(line[(i + 47) % 48], line[(i + 1) % 48]).normalize(), u = V(p.x, p.y, p.z * .3).normalize(), w = cross(t, u); return [...sum(p, u, cos(th) * .0045, w, sin(th) * .0045)]; }], 10, look(c.trim, { rough: .5, fuzz: .2 }), true); }
+    K.tube('head', wrap(head, 50, 0, 1.25), 44, face);
+    const locks = []; for (let i = 0; i < 17; i++) { const f = i / 8 - 1, a = f * 2.42, w = abs(f), n = sin(i * 2.4) * .5 + .5, r = .083 + .012 * cos(a), bx = -sin(a), bz = -cos(a); locks.push([[bx * r, .052, bz * (r + .010) - .012], [bx * (r + .010 + n * .004), -.012, bz * (r + .020) - .014], [bx * (r + .010 + n * .016), -.050 - (1 - w) * .040 - n * .018 + w * w * .034, bz * (r + .026 + n * .012) - .012], .021 - w * .005]); }
+    for (const [x, d] of [[-.05, .02], [-.030, .034], [-.008, .030], [.016, .036], [.040, .024]]) locks.push([[x * .9, .070, .080 - x * x * 7], [x + .004, .058, .0935 - x * x * 8], [x + .013, .062 - d, .0985 - x * x * 9], .0115]);   // fringe
+    K.tube('head', wrap((x, y, z) => { let d = skull(x, y, z) + .006; for (const [a, b, e, r] of locks) if (len(x - b[0], y - b[1], z - b[2]) < .125) d = fuse(d, min(cap(x, y, z, a, b, r, r * .95), cap(x, y, z, b, e, r * .95, r * .42)), .008); return d; }, 50, 1), 84, look(c.hair, { rough: .62, fuzz: .5 }));
+    const B = mm('30 99 110|26 109 121|34 113.5 125.5|52 114 126.2|70 112.5 124.5|76 108 120|74.5 104.5 115.5|90 105.5 116.5|110 101 112|130 89 100|147 70 80|159 46 54|166 22 26|168 .6 .8'), ct = cos(-.2), st = sin(-.2);
+    K.tube('head', [B.length, (i, th) => { const [y, a, b] = B[i], z = sin(th) * b - .010 - max(0, y - .09) * .42; return [-cos(th) * a, y * ct - z * st + .006, y * st + z * ct]; }], 34, look(c.beanie, { rib: 46, fuzz: .6 }));
+  }
+
+  /** two-bone IK. The last few percent of reach stretch the bones a little, so a limb never snaps straight and the foot never leaves its spot */
+  ik(a, c, l1, l2, pole, out) {
+    const d = to(a, c), L = d.length(), full = l1 + l2, soft = full * .05, lim = full - soft, k = L / (L > lim ? lim + soft * (1 - exp(-(L - lim) / soft)) : L); d.divideScalar(L || 1); l1 *= k; l2 *= k;
+    const x = (l1 * l1 - l2 * l2 + L * L) / (2 * L); out.copy(sum(a, d, x, sum(pole, d, -pole.dot(d)).normalize(), sqrt(max(0, l1 * l1 - x * x))));
+  }
+  /** one ring of a live tube: half width ru along U, rf in front and rb behind along W. push(c, s) moves the skin in or out (folds); valleys also darken */
+  ring(name, i, C, U, W, ru, rf = ru, rb = ru, push) {
+    const { P, crease, grid: { [name]: g } } = this.kit, w = g.nv + 1; let k = g.s + i * w;
+    for (let j = 0; j < w; j++, k++) { const c = g.c[j], s = g.c[j + w], e = push ? push(c, s) : 0, a = c * (ru + e), b = s * ((s > 0 ? rf : rb) + e), q = k * 3; P[q] = C.x + U.x * a + W.x * b; P[q + 1] = C.y + U.y * a + W.y * b; P[q + 2] = C.z + U.z * a + W.z * b; crease[k] = clamp(-e * 55); }
+  }
+  /** a limb: a tube that starts inside the body, rounds the hip or shoulder, then rounds the knee or elbow. The inside of a bend is flattened where it would fold through itself */
+  limb(name, Ts, rows, root, A, K, B, front, soft, fold, endUp) {
+    const arm = to(A, K).normalize(), U = cross(front, to(A, B).normalize()).normalize(), P0 = A.clone().lerp(K, .2), P1 = K.clone().lerp(A, soft), P2 = K.clone().lerp(B, soft), a = to(P1, K), c = to(K, P2), q = Q(), sharp = 4 * cross(a, c).length(), flex = 1 - max(0, a.dot(c)) / (a.length() * c.length() + 1e-9);
+    let C, T; const bez = (x, y, z, k) => { C = sum(V(), x, (1 - k) ** 2, y, 2 * k * (1 - k), z, k * k); T = sum(V(), x, k - 1, y, 1 - 2 * k, z, k); };
+    Ts.forEach((t, i) => {
+      const r = read(rows, t), k = (t - .5) / soft + .5; let inner = 9;
+      if (t < .1) bez(root, A, P0, (t - Ts[0]) / (.1 - Ts[0])); else if (k <= 0) { C = A.clone().lerp(K, t * 2); T = arm.clone(); } else if (k >= 1) { C = K.clone().lerp(B, t * 2 - 1); T = c.clone(); } else { bez(P1, K, P2, k); inner = (2 * T.length()) ** 3 / sharp * .86; }
+      T.normalize(); if (endUp && t > .8) T = sum(T, endUp, -ease((t - .8) / .2) * .8).normalize();
+      const u = U.clone().applyQuaternion(q.setFromUnitVectors(arm, T)), kb = flex * bell(t, .5, .07); this.ring(name, i, C, u, cross(T, u), r * (1 + kb * .06), r + kb * .022, min(r, inner), fold && fold(t, flex));
+    });
+    return Ts.length;
+  }
+  /** smooth union of two skins: near their crossing both swell equally and share a normal, so a limb grows out of the body without a crease. near(x,y,z) -> distance to the other skin, normal in Nn */
+  weld(name, i0, i1, near, k) {
+    const { P, N, grid: { [name]: g } } = this.kit, { w, wn } = this, n = g.nv + 1;
+    for (let v = g.s + i0 * n; v < g.s + (i1 + 1) * n; v++) { const q = v * 3, h = 1 - abs(near(P[q], P[q + 1], P[q + 2])) / k; if (h > 0 && h / 2 >= w[v]) { for (let m = 0; m < 3; m++) { P[q + m] += N[q + m] * h * h * k / 4; wn[q + m] = Nn[m]; } w[v] = h / 2; } }
+  }
+  nearLimb(a, b, ra, rb = ra) { const d = to(a, b), L = d.lengthSq(); return (x, y, z) => { x -= a.x; y -= a.y; z -= a.z; const t = clamp((x * d.x + y * d.y + z * d.z) / L), X = x - d.x * t, Y = y - d.y * t, Z = z - d.z * t, l = len(X, Y, Z) || 1; Nn[0] = X / l; Nn[1] = Y / l; Nn[2] = Z / l; return l - lerp(ra, rb, t); }; }
+nearBody(o, q, s0) { const i = q.clone().invert(), v = V(), { at } = this.S.torso; return (x, y, z) => { v.set(x - o.x, y - o.y, z - o.z).applyQuaternion(i); const s = v.y + s0, a = at(0, s), b = at(v.z > 0 ? 1 : 2, s), e = len(v.x / a, v.z / b) || 1, l = len(v.x, v.z), sl = (at(0, s + .015) - at(0, s - .015)) / .03; v.set(v.x / a / a, 0, v.z / b / b).normalize().setY(-sl).normalize().applyQuaternion(q); Nn[0] = v.x; Nn[1] = v.y; Nn[2] = v.z; return (l - l / e) / len(1, sl); }; }
+
+  /** p: numbers from sample(); root: where the rider is, y pointing out of the ground or wave; ride: what feet and hands hold */
+  pose(p, root, ride) {
+    const { J, kit: K, S, wet } = this, q = Q(), body = mul(root, rotZ(-p.lean[0] * RAD)), bq = Q().setFromRotationMatrix(body), n = 10, sp = [];
+    const face = (yaw, tilt, roll) => turnTo(yaw - 90, tilt, roll), axes = q => [V(1), V(0, 1), V(0, 0, 1)].map(v => v.applyQuaternion(q));
+    // 1 hips and feet. The target is the ball of the foot in the ride's own space, so a foot cannot slide
+    J.qp.copy(bq).multiply(face(...p.pelvis)); J.hip.set(...p.hip).applyMatrix4(body); const [X, Y, Z] = axes(J.qp), b2 = V(), q2 = Q();
+    const foot = side.map((s, i) => {
+      const f = p['f' + i], a = p['air' + i], w = p.tuck[i], g = p.step[i], q = J.footQ[i], b = J.ball[i]; ride.contact(i, f, b, q); q.multiply(face(f[3], f[4], f[5]));
+      if (w) { b.lerp(b2.set(s * a[0], a[1], a[2]).applyQuaternion(J.qp).add(J.hip), w); q.slerp(q2.copy(J.qp).multiply(face(90, a[3], 0)), w); }   // tucked: carried by the hips
+      if (g) { b.lerp(b2.set(...p['at' + i]), g); q.slerp(face(f[3], f[4], 0), g); }                                                                // stepping: on the ground
+      const [right, up, fwd] = axes(q); if (p.floor) b.y = max(b.y, .19 * fwd.y, -.12 * fwd.y); J.ankle[i].copy(sum(b, up, .094, fwd, -.118)); return { right, up, fwd };
+    });
+    const sockets = () => side.forEach((s, i) => J.hj[i].copy(sum(J.hip, X, s * BONE.hip, Y, -.02)));
+    for (let k = 0; k < 6; k++) { sockets(); const d = to(J.hj[k % 2], J.ankle[k % 2]), over = d.length() - BONE.thigh - BONE.shin; if (over > 0) J.hip.addScaledVector(d.normalize(), over); }   // hips give way if a leg cannot reach
+    // 2 spine: an even bend from pelvis to chest
+    J.qc.copy(bq).multiply(face(...p.pelvis.map((v, i) => v + p.chest[i]))); const [cx, cy, cz] = axes(J.qc);
+    const at = s => { const f = clamp(s / BONE.spine) * n, i = min(n - 1, floor(f)), [a, qa] = sp[i], [b, qb] = sp[i + 1], R = Q().slerpQuaternions(qa, qb, f - i); return [sum(a.clone().lerp(b, f - i), UP.clone().applyQuaternion(R), s < 0 ? s : max(0, s - BONE.spine)), R]; };
+    const spine = () => { let C = J.hip; for (let i = 0; i <= n; i++) { if (i) C = sum(C, UP.clone().applyQuaternion(q.slerpQuaternions(J.qp, J.qc, ease((i - .5) / n))), BONE.spine / n); sp[i] = [C.clone(), Q().slerpQuaternions(J.qp, J.qc, ease(i / n))]; } J.chest.copy(at(BONE.chest)[0]); J.neck.copy(at(BONE.spine)[0]); };
+    spine(); if (p.ground[0]) { J.hip.y -= p.ground[0] * min(J.hip.y - .21, J.chest.y - .165, J.neck.y - .13); spine(); }                         // tumbling: whatever is lowest just touches the ground
+    sockets();
+    // 3 knees point over the toes
+    foot.forEach((f, i) => { f.pole = sum(V(), f.fwd, .75, Z, .55, f.up, .45 * p.ground[0], X, side[i] * (.16 + p.knee[i])); this.ik(J.hj[i], J.ankle[i], BONE.thigh, BONE.shin, f.pole, J.knee[i]); });
+    // 4 arms. A free hand is pushed out of the thighs and belly before the elbow is solved. Near the ground it lies flat
+    const ahead = V(0, 0, 1).applyQuaternion(bq), flesh = [this.nearLimb(J.hip, J.chest, wet ? .12 : .165), ...side.map((_, i) => this.nearLimb(J.hj[i], J.knee[i], wet ? .085 : .105, wet ? .065 : .095))];
+    const arm = side.map((s, i) => {
+      const hold = clamp(p.hold[i]), free = 1 - hold, w = J.wrist[i].set(...p['h' + i]).applyQuaternion(q.slerpQuaternions(bq, J.qc, p.hug[i])).add(J.chest), dir = V(), palm = V();
+      for (const near of flesh) { const d = .06 - near(w.x, w.y, w.z); w.addScaledVector(V(...Nn), (d + sqrt(d * d + 4e-4)) / 2 * free); } if (p.floor) w.y = max(w.y, .05);
+      if (hold && ride.grip) { ride.grip(i, b2, dir, palm); w.lerp(b2, hold); }
+      let sh = sum(J.chest, cx, s * BONE.shoulder), r = to(sh, w), raise = clamp(r.dot(cy) / .45, -.3, 1); J.sh[i].copy(sh = sum(sh, cy, raise * .05, cx, -s * max(0, raise) * .02, cz, clamp(r.dot(cz) / .5, -.6, 1) * .03));   // the collar bone follows the hand
+      r.copy(to(sh, w)); const reach = (BONE.upper + BONE.fore) * .99, L = r.length(); if (L > reach && free) w.copy(sum(sh, r, reach / L));
+      const e = p.elbow[i], pole = sum(V(), cy, -.7 + e, cx, s * (.32 + e), cz, -.7); this.ik(sh, w, BONE.upper, BONE.fore, pole, J.elbow[i]); const f = to(J.elbow[i], w).normalize();
+      if (free) { const flat = 1 - abs(f.y), low = p.floor ? ease((.5 - w.y) / .4) : 0, D = sum(f, UP, -.18 - low * (f.y - .16), ahead, low * .6).normalize(), N = sum(V(), cx, -s * (1 - flat * .8) * (1 - low), UP, -flat - low); dir.lerp(D, free); palm.lerp(sum(N, D, -N.dot(D)).normalize(), free); }
+      dir.normalize(); return { f, dir, palm: sum(palm, dir, -palm.dot(dir)).normalize(), pole };
+    });
+    // 5 head: looks where the gaze points; while tumbling it tucks to the chest
+    J.qh.copy(bq).multiply(face(p.gaze[0], -p.gaze[1], p.gaze[2])).slerp(q.copy(J.qc).multiply(face(90, p.hug[2] * 42, 0)), .12 + .88 * p.hug[2]); const [, hy, hz] = axes(J.qh); J.head.copy(sum(J.neck, cy, .036, hy, .110, hz, .020));
+
+    // ---- skin the bones
+    const bend = clamp(p.chest[1] / 50), wring = p.chest[0] / 60, row = (name, i, [s, a, f, b], push) => { const [C, R] = at(s), [x, , z] = axes(R); this.ring(name, i, C, x.negate(), z, a, f, b, push); };
+    S.torso.rings.forEach((r, i) => { const k = bell(r[0], .09, .13); row('torso', i, r, !wet && k > .02 && ((x, y) => wrinkle(r[0], 36, x * (1 + wring), y) * k * (.018 + .022 * bend * max(0, y) + .012 * abs(wring)))); });
+    foot.forEach((f, i) => {
+      const s = side[i], name = 'leg' + i, end = sum(J.ankle[i], f.up, wet ? .01 : -.018, f.fwd, wet ? 0 : .014), r = read(S.leg, 1), W = cross(f.up, f.right).normalize();
+      const fold = !wet && ((t, flex) => { const knee = bell(t, .5, .13) * flex * .017, stack = ease((t - .72) / .12) * (1 - ease((t - .96) / .04)) * .017, hem = ease((t - .94) / .06); return knee + stack + hem > 4e-4 && ((x, y) => wrinkle(t + s, 40, x * .7, y * .7) * (knee * min(0, y) ** 2 + stack * (1.3 + .5 * y)) + hem * (y > 0 ? .012 * y : .004)); });   // behind the knee, and stacked on the shoe
+      const k = this.limb(name, T_LEG, S.leg, sum(J.hip, X, s * .058, Y, .06, Z, -.012), J.hj[i], J.knee[i], end, f.pole, .36, fold, f.up);
+      this.ring(name, k, sum(end, f.up, .002), f.right, W, r - .006, r + .004, r - .004); this.ring(name, k + 1, sum(end, f.up, .047), f.right, W, r - .012, r - .01, r - .012);   // turned-in hem
+      const m = M().compose(J.ball[i], J.footQ[i], ONE), toe = clamp(p['f' + i][4], 0, 48) * RAD; K.place('shoe' + i, m, toe > .01 && mul(m, shift(0, .012, -.012), rotX(-toe), shift(0, -.012, .012)), z => ease((z + .035) / .05));   // toes stay flat when the heel lifts
+    });
+    arm.forEach(({ f, dir, palm, pole }, i) => {
+      const s = side[i], name = 'arm' + i, end = J.wrist[i];
+      const fold = !wet && ((t, flex) => { const a = bell(t, .5, .16) * .024, b = ease((t - .62) / .2) * .015 + bell(t, .2, .1) * .014; return t > .05 && ((x, y) => wrinkle(t + s, 27, x, y) * (a * (.4 + flex * max(0, -y)) + b)); });
+      let k = this.limb(name, T_ARM, S.arm, sum(J.chest, cx, s * .045, cy, .012), J.sh[i], J.elbow[i], end, pole, .34, fold); const W = cross(f, cross(palm, dir)).normalize(), U = cross(W, f);
+      for (const [d, a] of wet ? [[-.004, .031], [-.008, .026]] : CUFF) this.ring(name, k++, sum(end, f, d), U, W, a * 1.04, a * .92, a * .92);
+      this.hand(i, end, dir, palm, s, p.curl[i]);
+    });
+    for (let i = 0; i < 5; i++) { const x = cx.clone().negate(); this.ring('neck', i, sum(J.neck, cy, -.03).lerp(sum(J.head, hy, -.055, hz, -.016), i / 4), x, cross(cy, x), wet ? .062 : .053); }
+    if (!wet) {
+      SEAT.forEach((r, i) => row('seat', i, r)); this.drape(X, Y, Z);
+      for (let i = 0; i < 40; i++) {                                            // hood lying on the back: a soft ring that swells into a pouch behind the neck
+        const a = i / 40 * TAU, b = ease((1 - cos(a)) / 2), k = ease((b - .45) / .55), x = -sin(a), z = cos(a), O = sum(V(), cx, x, cz, z), W = sum(cy, O, -k * .3).normalize();
+        this.ring('hood', i, sum(J.neck, cx, x * (.080 + .014 * k), cz, z * (.084 + .036 * k) - .004, cy, -.064 + .072 * sin(min(1, b * 1.5) * PI / 2) - k * .050), sum(O, W, -O.dot(W)).normalize(), W, .021 + .026 * k, .025 + .022 * k, .027 + .088 * k, (x, y) => -k * .026 * bell(y, .95, .28) * (1 - max(0, x) * .6));
+      }
+      side.forEach((s, i) => { for (let k = 0; k < 7; k++) { const h = k / 6; this.ring('string' + i, k, sum(J.neck, cx, s * (.030 + .008 * h), cz, .096 + .056 * ease(h * 1.6), cy, -.040 - .15 * h), cx, cz, k % 6 ? k > 4 ? .0055 : .0038 : 6e-4); } });
+    }
+    K.place('head', M().compose(J.head, J.qh, V(1.16, 1.16, 1.16)));
+    // ---- grow the limbs into the body
+    const G = K.grid, k = S.weld, chest = this.nearBody(J.chest, J.qc, BONE.chest), hips = this.nearBody(J.hip, J.qp, 0), thigh = i => this.nearLimb(J.hj[i], J.knee[i], read(S.leg, .05), read(S.leg, .45)), end = S.torso.rings.length - 1; for (const g in G) K.normals(G[g]); this.w.fill(0);
+    side.forEach((_, i) => { this.weld('arm' + i, 4, 22, chest, k); this.weld('torso', end - (wet ? 15 : 21), end - 4, this.nearLimb(J.sh[i], J.elbow[i], read(S.arm, 0), read(S.arm, .45)), k); if (wet) { this.weld('leg' + i, 5, 19, hips, k); this.weld('torso', 1, 12, thigh(i), k); } else this.weld('leg' + i, 5, 17, thigh(1 - i), .03); });
+    for (const g of ['torso', 'arm0', 'arm1', 'leg0', 'leg1']) K.normals(G[g], g === 'torso' ? undefined : 24);
+    const { N } = K, { w, wn } = this; for (let v = 0, q = 0; v < w.length; v++, q += 3) if (w[v]) { const a = w[v], x = lerp(N[q], wn[q], a), y = lerp(N[q + 1], wn[q + 1], a), z = lerp(N[q + 2], wn[q + 2], a), l = 1 / len(x, y, z); N[q] = x * l; N[q + 1] = y * l; N[q + 2] = z * l; }
+    K.commit();
+  }
+  /** the hoodie hem rests ON the thighs. Ring by ring from the waist down, each ring hangs from the one above; what a thigh would cover is lifted off it, outward when standing, upward as the knee
+   *  comes up, and slides a little toward the knee. With both knees up the cloth spans the lap. Neighboring columns share the lift, or the edge would be jagged and jump */
+  drape(X, Y, Z) {
+    const { P, grid: { torso: g } } = this.kit, { J, S } = this, n = g.nv, w = n + 1, s = g.s * 3, raw = P.slice(s, s + 17 * w * 3), v = V(), across = V(), C = V(), dir = Array.from({ length: n }, () => V()), lift = [], most = [];
+    const legs = [0, 1].map(l => { const T = to(J.hj[l], J.knee[l]).normalize(); return [T, cross(T, X).normalize(), clamp(-T.dot(Y))]; });   // along the thigh, its upper side, how much it hangs
+    const apart = to(legs[0][0], legs[1][0]), open = abs(apart.dot(X)), lap = 1 - ease(abs(apart.dot(Y)) * 1.6), r0 = read(S.leg, .05), r1 = read(S.leg, .45), near = (a, j, f) => f(a[(j + n - 1) % n], a[j % n], a[(j + 1) % n]);
+    for (let i = 15; i >= 0; i--) {
+      const q = i * w * 3; for (let k = q; k < q + w * 3; k++) P[s + k] = raw[k] + P[s + k + w * 3] - raw[k + w * 3];
+      C.set(0, 0, 0); for (let j = 0; j < n; j++) C.add(v.fromArray(raw, q + j * 3)); C.divideScalar(n);
+      if (i) for (const l of [0, 1]) {
+        const [T, top, hang] = legs[l];
+        for (let j = 0; j < n; j++) {
+          const d = dir[j].fromArray(raw, q + j * 3).sub(C).normalize(), front = d.dot(Z); d.addScaledVector(T, -d.dot(T)).multiplyScalar(hang).addScaledVector(top, 1 - hang / 2).normalize(); v.fromArray(P, s + q + j * 3).sub(J.hj[l]);
+          const along = v.dot(T), high = v.dot(d), out = v.dot(across.crossVectors(T, d)) * sign(across.dot(X)) * side[l], wide = out > 0 ? out : -out * lerp(1, .35, lap), r = lerp(r0, r1, clamp(along / .39)) + .014, x = sqrt(max(0, r * r - wide * wide)) - high;
+          lift[j] = (x + sqrt(x * x + 2e-5)) / 2 * ease((along + .03) / .09) * ease((r + .02 - wide) / .04) * ease(front * 2 + 1.2) * lerp(1, ease((BONE.hip * 2 + along * open + out) / .06 + 1), lap);
+        }
+        for (let j = 0; j < n; j++) most[j] = near(lift, j, max);
+        for (let j = 0; j < w; j++) { const o = near(most, j, (a, b, c) => (a + 2 * b + c) / 4); v.fromArray(P, s + q + j * 3).addScaledVector(dir[j % n], o).addScaledVector(T, o * .5).toArray(P, s + q + j * 3); }
+      }
+    }
+  }
+  /** palm, four fingers that curl one after the other, and a thumb. d: where the hand points, n: out of the palm */
+  hand(i, wrist, d, n, s, curl) {
+    let C = sum(wrist, d, -.012), T; const across = cross(n, d).multiplyScalar(s), bend = b => { const x = sum(V(), d, cos(b), n, sin(b)); n = sum(V(), n, cos(b), d, -sin(b)); d = x; }, slice = (name, r, a, h) => { const W = n.clone().negate(); this.ring(name, r, C, cross(W, d), W, a, h, h); };
+    PALM.forEach(([ds, a, h], r) => { bend(curl * .06); C = sum(C, d, ds); if (r === 2) T = [C, d, n]; slice('palm' + i, r, a, h); });
+    const K = [C, d, n]; FINGERS.forEach(([x, z, L, r0], f) => { [C, d, n] = K; C = sum(C, across, x, d, z); d = sum(d, across, x * 2.2 * max(0, 1 - curl)).normalize(); FINGER.forEach(([ds, a], r) => { bend(r && curl * (.36 + .07 * f)); C = sum(C, d, ds * L); slice('finger' + i + f, r, a * r0, a * r0); }); });
+    [C, d, n] = T; T = sum(V(), across, .8, d, .62, n, .12 + curl * .25).normalize(); C = sum(C, across, .016, n, .004);
+    THUMB.forEach(([ds, a], r) => { T = sum(T, d, .10 + curl * .05, n, curl * .16).normalize(); C = sum(C, T, ds); const W = sum(n, T, -n.dot(T)).normalize().negate(); this.ring('thumb' + i, r, C, cross(W, T), W, a); });
+  }
+}
+
+// ---------- rides. Each knows where feet and hands touch it, in its own space
+class Ride {
+  kit = new Kit(); frame = M();
+  /** tilt in degrees, minus is left: a deck leans on its trucks, a bike on its tires, a surfboard on its rail. Feet and hands lean with it */
+  lean(m, y, tilt) { return this.frame = mul(m, shift(0, y, 0), rotZ(tilt * RAD), shift(0, -y, 0)); }
+  add(part, shape, nv, lk, loop) { this.kit.tube(part, shape, nv, lk, loop); }
+  done() { this.mesh = this.kit.build(Rider.mat ??= kitMaterial()); }
+  contact(i, f, pos, q) { const [y, slope] = this.deck(f[0], f[2]); pos.set(f[0], y + f[1], f[2]).applyMatrix4(this.frame); q.setFromRotationMatrix(this.frame).multiply(Q().setFromAxisAngle(V(1), -slope)); }
+}
+const METAL = look(0xc0c4ca, { rough: .3, metal: 1 }), DARK = look(0x26282e, { rough: .75 });
+export class Skateboard extends Ride {
+  constructor() {
+    super(); const wood = look(0xd8a066, { rough: .5, two: 0xe2603c, paint: (x, y, z) => .030 - abs(x * .8 + sin(z * 14) * .022) }), urethane = look(0xf4e9d2, { rough: .45, two: 0xe2703f, paint: (x, y, z) => .0165 - len(y, z) });
+    const plate = (dy, lk, inset) => this.add('deck', [45, (i, th) => { const z = -.406 + .812 * i / 44, w = .104 * sqrt(max(4e-4, 1 - max(0, (abs(z) - .295) / .112) ** 2)) - inset, c = cos(th), x = sign(c) * abs(c) ** .5 * w; return [x, this.deck(x, z)[0] + dy - (sin(th) > 0 ? 0 : abs(sin(th)) ** .5 * .0055), z]; }], 20, lk);
+    plate(-.0005, look(0x45434a, { rough: .97, fuzz: .1 }), 8e-4); plate(-.0055, wood, 0);
+    for (const z of [-.2, .2]) {
+      this.add('deck', loft([[z - .042, .026, .066, .082, .3], [z + .042, .026, .066, .082, .3]]), 12, METAL); this.add('deck', rod(V(0, .072, z * .94), V(0, .038, z * 1.03), .015, .012), 12, METAL); this.add('truck' + z, rod(V(-.112, .028, 0), V(.112, .028, 0), .0045), 8, METAL);
+      this.add('truck' + z, turn(V(-.062, .036, 0), V(1), mm('0 1|0 10|20 13.5|62 21|104 13.5|124 10|124 1')), 12, METAL);
+      for (const x of [-.092, .092]) this.add('wheel' + x + z, turn(V(-.018), V(1), mm('2 9|-1 16|0 22.5|4 26.8|10 28|26 28|32 26.8|36 22.5|37 16|34 9')), 26, urethane);
+    }
+    this.done();
+  }
+  /** deck height and slope at a point: concave across, kicked up at both ends */
+  deck(x, z) { const k = max(0, abs(z) - .232); return [.094 + .60 * k ** 1.35 + .85 * x * x, sign(z) * .81 * k ** .35]; }
+  /** flip spins only the board about its long axis, the feet stay in the steady frame above it. tilt leans deck and feet; the wheels stay on the road and the trucks steer */
+  place(m, { spin = 0, flip = 0, tilt = 0 } = {}) {
+    const d = this.lean(m, .062, flip); this.kit.place('deck', this.lean(d, .05, tilt)); this.lean(m, .05, tilt);
+    for (const z of [-.2, .2]) { const t = mul(d, shift(0, 0, z), M().makeRotationY(-sign(z) * tilt * .5 * RAD)); this.kit.place('truck' + z, t); for (const x of [-.092, .092]) this.kit.place('wheel' + x + z, mul(t, shift(x, .028, 0), rotX(spin))); }
+    this.kit.commit();
+  }
+}
+export class Surfboard extends Ride {
+  constructor() {
+    super(); this.add('board', [44, (i, th) => { const z = -.92 + 1.84 * i / 43, h = this.thick(z) + .0012, c = cos(th), s = sin(th); return [sign(c) * abs(c) ** .85 * this.half(z), this.rock(z) + h + sign(s) * abs(s) ** (s > 0 ? 1 : .55) * h, z]; }], 30, look(0xf7f0e2, { rough: .22, two: 0xe8683f, paint: (x, y, z) => z - .50 + abs(x) * .9 }));
+    this.add('board', loft(Array.from({ length: 24 }, (_, i) => { const z = -.86 + 1.70 * i / 23, y = this.top(0, z); return [z, .0022, y - .004, y + 8e-4]; })), 6, look(0x5b4434, { rough: .4 }));   // stringer
+    this.add('board', loft(steps(-.80, -.50, 16).map(z => [z, .124 * (1 - (abs(z + .65) / .151) ** 5) ** .3, this.top(0, z) - .012, this.top(0, z) + .005 + .016 * ease((-.72 - z) / .07), .4])), 20, look(0x2c3440, { rough: .95, two: 0x4a5666, paint: (x, y, z) => .0012 - abs((abs(x) * .7 + z + 1) % .03 - .015) }));   // tail pad with grooves and a kick
+    for (const [x, z] of [[0, -.74], [.13, -.60], [-.13, -.60]]) this.add('board', [7, (i, th) => { const h = i / 6; return [x * (1 + h * .27) - sin(th) * .0032 * (1 - h * .7), this.rock(z) + .004 - h * .105, z - h * .055 + cos(th) * (.058 * (1 - h) ** .55 + .002)]; }], 10, look(0x31566a, { rough: .25 }));
+    this.done();
+  }
+  half(z) { return z > 0 ? .248 * max(0, 1 - (z / .925) ** 2.1) ** .72 + .0015 : .248 * max(0, 1 - (-z / .955) ** 3) ** .52 + .0015; }
+  rock(z) { return z > 0 ? .13 * (z / .92) ** 2.6 : .045 * (-z / .92) ** 2.2; }
+  thick(z) { return .031 * max(0, 1 - (abs(z) / .93) ** 3.2) ** .5; }
+  top(x, z) { const h = this.thick(z); return this.rock(z) + h + h * sqrt(max(0, 1 - (x / this.half(z)) ** 2)); }
+  deck(x, z) { return [this.top(x, z), (this.top(x, z + .02) - this.top(x, z - .02)) / .04]; }
+  place(m, { tilt = 0 } = {}) { this.kit.place('board', this.lean(m, .03, tilt)); this.kit.commit(); }
+}
+/** rods in mm: part, look, from xyz, to xyz, radius, end radius. + adds the mirror image */
+const BMX = `frame p 0 292 -115 0 525 -193 15.5|frame p 0 515 -190 0 632 305 17.5|frame p 0 292 -115 0 566 325 21.5|frame p 0 660 303 0 548 334 22.5|frame p -38 292 -115 38 292 -115 24|+frame p 30 290 -135 58 254 -470 10.5 8.5|+frame p 12 505 -200 58 262 -470 9.2 7.5|+frame m 52 254 -470 70 254 -470 11|frame m 0 525 -193 0 600 -222 12.8|frame d -47 348 -115 -47 277 -470 3.5|frame d -47 236 -115 -47 231 -470 3.5|
+bars d 0 548 334 0 520 342 21|bars d 0 660 303 0 700 292 18.5|bars d 0 698 285 0 698 345 24|bars m -100 702 338 100 702 338 11.2|bars m -196 845 312 196 845 312 8.5|+bars d 0 524 342 60 500 352 17|+bars d 60 508 350 58 254 475 15.5 11|+bars m 100 702 338 212 905 300 11.2|+bars m 206 900 301 372 936 255 11.2|+bars d 245 910 290 369 937 257 16.5|+bars m 50 254 475 72 254 475 11|
+crank d 56 0 0 72 0 -172 13.5 10.5|crank d -56 0 0 -72 0 172 13.5 10.5|crank d -66 0 0 66 0 0 16|crank m 70 0 -172 185 0 -172 6|crank m -70 0 172 -185 0 172 6`;
+const BB = V(0, .292, -.115), CRANK = .172, STEER = V(0, .660, .303), AXIS = V(0, .112, -.031).normalize();   // bottom bracket, crank length, steering axis
+export class Bike extends Ride {
+  ped = [M(), M()];
+  constructor() {
+    super(); const L = { p: look(0x2f9c95, { rough: .3, metal: .15 }), m: METAL, d: DARK }, tire = look(0x1f2024, { rough: .92, two: 0xc99a68, paint: (x, y, z) => .0125 - abs(len(y, z) - .213) });   // tan side walls
+    for (const row of BMX.split('|')) { const [w, l, ...t] = row.trim().split(/\s+/), v = t.map(x => x / 1000); for (const s of w[0] === '+' ? side : [1]) this.add(w.replace('+', ''), rod(V(s * v[0], v[1], v[2]), V(s * v[3], v[4], v[5]), v[6], v[7]), 10, L[l]); }
+    this.add('frame', loft(mm('-352 10 628 640|-342 50 612 650 700|-300 64 606 648 700|-240 46 604 640 800|-170 24 598 630|-115 16 592 620|-103 4 600 610')), 16, DARK);   // saddle
+    const hoop = (w, n, R, r, a, lk) => this.add(w, [n, (i, th) => { const b = i / n * TAU, q = R + cos(b) * r; return [sin(b) * a, q * cos(th), q * sin(th)]; }], 56, lk, true);
+    for (const w of ['wheel0', 'wheel1']) {
+      hoop(w, 12, .2285, .0258, .0255, tire); hoop(w, 8, .2005, .0085, .0165, METAL); this.add(w, turn(V(-.045), V(1), mm('0 12|4 26|9 26|14 13|76 13|81 26|86 26|90 12')), 14, METAL);
+      for (let i = 0; i < 36; i++) { const a = i / 36 * TAU, s = i % 2 ? .037 : -.037, b = a + (i % 4 < 2 ? .85 : -.85); this.add(w, rod(V(s, cos(b) * .024, sin(b) * .024), V(0, cos(a) * .194, sin(a) * .194), .0013), 4, METAL); }   // crossed spokes
+    }
+    this.add('crank', turn(V(-.050), V(1), mm('0 14|0 50|1.5 56.5|4.5 56.5|6 50|6 14')), 30, METAL); this.add('wheel0', turn(V(-.050), V(1), mm('0 12|0 23|5 23|5 12')), 18, METAL);   // chain ring, sprocket
+    for (const i of [0, 1]) this.add('pedal' + i, loft(mm('-52 44 -7 7 250|-49 47 -10 10 250|49 47 -10 10 250|52 44 -7 7 250')), 16, look(0xe2683f, { rough: .5 }));
+    this.done();
+  }
+  /** crank and spin in radians; steer turns the bars; whip swings the frame around the steering axis while bars and hands stay put */
+  place(m, { crank = 0, spin = 0, steer = 0, whip = 0, tilt = 0 } = {}) {
+    const K = this.kit, o = this.lean(m, .026, tilt), about = a => mul(o, shift(...STEER), M().makeRotationAxis(AXIS, a * RAD), shift(...STEER.clone().negate())); this.frame = about(whip); this.bar = about(steer); K.place('frame', this.frame); K.place('bars', this.bar);
+    K.place('wheel0', mul(this.frame, shift(0, .254, -.47), rotX(spin))); K.place('wheel1', mul(this.bar, shift(0, .254, .475), rotX(spin))); K.place('crank', mul(this.frame, shift(...BB), rotX(crank)));
+    side.forEach((s, i) => K.place('pedal' + i, this.ped[i] = mul(this.frame, shift(s * .130, BB.y + sin(crank) * s * CRANK, BB.z - cos(crank) * s * CRANK)))); K.commit();
+  }
+  contact(i, f, pos, q) { pos.set(f[0], .010 + f[1], f[2]).applyMatrix4(this.ped[i]); q.setFromRotationMatrix(this.ped[i]); }
+  grip(i, wrist, dir, palm) { const s = side[i], q = Q().setFromRotationMatrix(this.bar); dir.set(-s * .10, -.42, .90).normalize().applyQuaternion(q); palm.set(0, -.90, -.42).applyQuaternion(q); wrist.copy(sum(V(s * .315, .932, .262).applyMatrix4(this.bar), palm, -.035, dir, -.080)); }
+}
+
+// ---------- motion. Poses are only targets: BASE is how the rider stands, a move is named phases of offsets from it. Centimeters and degrees
+/* hip side,up,along | pelvis yaw (0 toe side, 90 forward), tilt, roll | chest twist, bend, side: added to the pelvis | gaze yaw, pitch, tilt | h0 lead hand, h1 trail hand: from the chest
+   f0 f1 foot on the ride: x, lift, z, yaw, heel up, roll | ride x,y,z,yaw,nose down,roll (surf: x is height on the face in %) | tilt leans the ride only, lean the whole body | hold hands on the bars | hug hands,head move with the chest
+   tuck feet carried by the hips at air0 air1 | step feet on the ground at at0 at1 | ground 1 = the body rests on it | tau life of the wave. Each channel: how many numbers are cm, then defaults */
+const groups = s => Object.fromEntries(s.split(',').map(g => { const [k, ...v] = g.trim().split(/\s+/); return [k, v.map(x => isNaN(x) ? x : +x)]; }));
+const CH = groups('hip 3 0 0 0, pelvis 0 0 0 0, chest 0 0 0 0, gaze 0 90 0 0, h0 3 0 0 0, h1 3 0 0 0, f0 3 0 0 0 90 0 0, f1 3 0 0 0 90 0 0, ride 3 0 0 0 0 0 0, nose 0 0, ride2 3 0 0 0 0 0 0, flip 0 0, whip 0 0, steer 0 0, crank 0 0, tilt 0 0, lean 0 0, curl 0 .35 .4, elbow 0 0 0, knee 0 0 0, hold 0 0 0, hug 0 0 0 0, tuck 0 0 0, air0 3 0 0 0 0, air1 3 0 0 0 0, step 0 0 0, at0 3 0 0 0, at1 3 0 0 0, ground 0 0, tau 0 0');
+const meters = (g, v, c) => c < CH[g][0] ? v / 100 : v, BASE = {}, MOVES = {};
+const stance = (name, text) => { const b = groups(text); BASE[name] = {}; for (const g in CH) BASE[name][g] = CH[g].slice(1).map((d, c) => meters(g, b[g]?.[c] ?? d, c)); };
+stance('skate', 'hip 4.5 84 -3, pelvis 30 9 0, chest 27 15 0, gaze 84 -5 0, h0 -13 -28 32, h1 -25 -31 -25, f0 -1.8 0 17.5 30, f1 -2 0 -21.5 -4');
+stance('bike', 'hip 0 90 -27, pelvis 90 28 0, chest 0 22 0, gaze 90 -4 0, f0 0 0 0 84, f1 0 0 0 96, hold 1 1, curl 1.45 1.45, elbow .35 .35');
+stance('surf', 'hip 5 61 -7, pelvis 26 24 0, chest 28 20 0, gaze 82 -4 0, h0 -21 -13 46, h1 -18 8 -46, elbow .3 0, f0 -2 0 20 32, f1 -2 0 -40 6, curl .3 .35, ride 38, tau .36');
+/* move: name ride seconds speed | air from to height y0 y1 ... | hang from to: the part a game may stretch | options.   ~ sway: channel.index amount cycles phase [from to].   + borrow another move's phases.   phase: name time | channel numbers (left out = 0) */
+const TABLE = `
+_pop skate 0 0
+ crouch .42, hip 3 -30 -3, pelvis -4 20, chest 2 18, gaze 0 2, h0 -6 2 -4, h1 2 2 -2, f0 0 0 -7.5, f1 0 0 -11.5 -4 6
+ press .5, nose 0
+ pop .6, hip 0 7 -2, pelvis -10 -6, chest -12 -12, h0 2 27 20, h1 -14 44 -18, nose 33, f1 0 0 -11.5 -4 26, flip 0
+_land skate 0 0
+ reach 1.14, hip 0 -3, pelvis 0 2, chest 2, gaze 0 -10, h0 0 20 21, h1 -16 47 -23, nose -2, knee 0, f0 0 0 5, f1 0 0 -5
+ touch 1.21, nose 0
+ settle 1.66, h0 0 6 4, h1 0 6 -4, f0 0 0 2, f1 0 0 -3
+push skate 1.35 3.3, loop 1, plant 1 .46 .65 -21.5 31
+ glide 0, hip 0, pelvis 0, chest 0, f0 0, f1 0, h0 0, h1 0
+ lift .2, hip -3 -1 13, pelvis 38 6, f0 0 0 -2 44, f1 -6 7 10 50 14
+ reach .44, hip -3.5 -7.5 14, pelvis 48 12, chest -14 8, h0 12 2 6, h1 -12 2 -10, f1 -19.5 -3 46 84 2
+ shove .66, hip -3 -5 13, pelvis 44 16, chest 6 4, h0 18 -2 -34, h1 -14 8 44, f1 -19.5 -2 -16 84 42
+ follow .84, f1 -12 10 -18 60 40, hip -2 1.5 13
+ back 1.06, f0 0 0 0 10, f1 -1 3.5 0 4 8, pelvis 8 2, hip 0 1 3
+ollie skate 1.9 4.4, air .6 1.22 70 0 0, hang .84 1
+ + _pop
+ rise .72, hip 0 -4 -1, nose 30, f0 1 0 5 -6 6 -10, f1 0 0 -10 -4 16
+ peak .92, h0 -6 24 16, h1 -13 64 -23, hip 2 -34, pelvis -10 14, chest -10 14, gaze 0 -12, nose 0, f0 0 0 6, f1 0 0 -6, knee .3 .3
+ + _land
+kickflip skate 1.95 4.4, air .6 1.26 80 0 0, hang 1.03 1.1
+ + _pop
+ flick .73, hip 0 -4 -1, nose 20, f0 13 9 10 6 20 -14, f1 0 8 -9 -4 14
+ float .92, h0 -5 20 18, h1 -14 68 -21, hip 3 -23, pelvis -10 12, chest -10 16, gaze -6 -22, nose 0, f0 4 14 11 10 4, f1 -1 13 -8 -4 6, knee .4 .35
+ spun 1.02, flip -360
+ catch 1.07, f0 0 0 5, f1 0 0 -6, hip 0 -17
+ + _land
+grind skate 3.1 4.6, air .56 .97 26 0 40.2 2.26 2.7 22 40.2 0, rail .93 2.33, hang 1.3 2.1
+ ~ hip.0 1.2 7 0 1 2.2, chest.2 4 7 .2 1 2.2, h0.1 5 7 .1 1 2.2, h1.1 5 7 .6 1 2.2, ride.3 1.6 9 0 1 2.2
+ + _pop -.04
+ tuck .78, h0 -5 24 17, h1 -13 62 -23, hip 2 -24, chest 2 10, gaze 0 -16, nose 6, f0 0 0 3, f1 0 0 -5
+ lock .97, hip 1 -8, nose 0
+ slide 1.3, h0 0 17 25, h1 -21 54 -21, hip 3 -19 -2, pelvis -10 12, chest -8 12, gaze 0
+ ready 2.1, h0 3 18 20, h1 -14 24 -24, hip 3 -23 -4, chest 2 14, nose 0
+ off 2.27, hip 0 3 -1, pelvis 0 -4, chest 0 -8, nose 13, h0 0 30 22, h1 -13 60 -22
+ drop 2.48, hip 1 -14, nose 0, gaze 0 -12
+ reach 2.64, hip 0 -2, h0 0 20 21, h1 -16 46 -23
+manual skate 3 4.4, hang .8 2.05
+ ~ hip.0 1.2 6 0 .7 2.1, hip.2 1.4 7 .3 .7 2.1, chest.2 5 6 .1 .7 2.1, h0.1 7 6 .1 .7 2.1, h1.1 7 6 .6 .7 2.1, nose.0 1.4 7 .05 .7 2.1
+ load .3, hip 2 -13 -1, chest 0 12, h0 0 2 -4, h1 0 6, f1 0 0 -7, nose 0
+ lift .6, hip 2.5 -7.5 -17.5, pelvis 0 2, chest -6 10, h0 2 23 26, h1 -20 58 -17, nose 14, f1 0 0 -8, f0 0 0 1
+ hold 2.2, hip 2.5 -8.5 -17, pelvis 0 2, chest -6 12, h0 2 20 26, h1 -20 55 -17, nose 13, f1 0 0 -8, f0 0 0 1
+ drop 2.42, nose 0, hip 1 -15 1, chest 0 12
+bail skate 3.2 4.2, stop .45 2, stay 1, floor 1
+ ~ gaze.0 7 6 .1 2.3 2.9
+ wobble .26, hip 2 -10, chest 0 8 6, h0 2 20 16, h1 -10 26 -16, gaze 0 -12, ride 0, flip 0
+ snag .44, hip -2 -9 7, pelvis 12 16, chest 0 20, hug 0, tuck 0, ride 0, flip 0, ground 0
+ pitch .58, hip -4 3 30, pelvis 44 42, chest -14 22, h0 12 62 26, h1 -26 42 52, ride 5 32 -10 20 34, tuck .5, air0 10 -66 -26 40, air1 10 -66 -10 40
+ dive .76, hip -4.5 -3 60, pelvis 60 84, chest -26 24, hug 1 1 1, h0 24 64 44, h1 -14 72 54, tuck 1 1, air0 10 -70 -20 50, air1 10 -60 -34 50, ride 12 28 -55 70 20, flip 200
+ plant .92, hip -4.5 -6 84, pelvis 60 128, chest -26 40, hug 1 1 1, h0 26 58 46, h1 -14 64 50, air0 10 -60 -10 30, air1 10 -50 -10 30, ground 0
+ roll 1.09, hip -4.5 -40 100, pelvis 60 206, chest -26 58, h0 16 30 50, h1 -6 30 56, air0 11 -34 34 10, air1 11 -30 30 10, ride 20 4 -125 150, flip 540, ground 1
+ over 1.27, hip -4.5 -68 108, pelvis 60 288, chest -26 50, hug .3 .3 .7, air0 13 -46 52 -20, air1 13 -38 50 -20, tuck 1 1, step 0, at0 17 8 170, at1 -17 8 160
+ sit 1.5, hip -4.5 -67 106, pelvis 60 334, chest -26 26, hug 0, h0 34 -8 -14, h1 -14 2 2, gaze 6 -8, step 1 1, at0 17 0 168, at1 -17 0 158, f0 0 0 0 50, f1 0 0 0 94
+ slide 2, hip -4.5 -67 104, pelvis 60 338, chest -26 30, h0 34 -8 -10, h1 -14 2 2, at0 17 0 152, at1 -17 0 144, ride 20 4 -170 165
+ phew 2.6, pelvis 60 344, chest -26 42, h0 30 28 6, h1 -10 32 54, gaze 6 -26
+ look 3.1, chest -26 34, gaze -10
+swap skate 2.4 4.8, to bike, air .6 1.62 125 0 0, swap .93 1.38, hang 1.42 1.5
+ + _pop
+ call .5, ride2 -95 -200 -540 6
+ rise .76, h0 -2 28 18, h1 -14 56 -22, hip 0 -10, pelvis -10 8, chest -10 4, nose 12, f0 0 0 4, f1 0 0 -8, gaze -34 -14, ride2 -74 -160 -330 3 -16
+ kick .95, tuck 0, hold -.6 -.6, hip 0 -14, nose 0, ride 0, flip 0, ride2 -36 -112 -150 -10 -58 14, gaze -44 -30, air0 15 -50 16 24, air1 15 -46 4 24
+ away 1.08, hip 0 2, tuck 1 1, chest 0 10, h0 6 16 20, h1 -24 6 0, ride 55 -30 -10 30 20, flip -300, ride2 -6 -72 -64 -12 -62 14
+ swing 1.24, hip 0 16 -2, tuck 1 1, hold -.6 -.6, ride 115 -86 -45 75 24, flip -540, ride2 0 -13 -10 -5 -24 5, h0 26 -20 36, h1 -24 -16 42
+ catch 1.4, hip 0 6 -2, pelvis 0 4, chest 0 2, hold 0, tuck 0, gaze 0 -14, ride 135 -75 -130 100 4, ride2 0
+ reach 1.56, hip 0 7 -4, pelvis 0, chest 0, gaze 0 -8, ride 150 -18 -240 118, flip -540
+ behind 1.64, ride 155 7 -290 122
+ settle 2.05, hip 0 1
+ gone 2.4, ride 155 7 -655 122
+pedal bike .82 5.4, loop 1, pedal 1
+ ~ hip.0 3 1 -.25, hip.1 1.7 2 -.25, tilt.0 5.5 1 -.25, chest.0 5 1 .25, chest.2 3.5 1 -.25, pelvis.0 4 1 -.25, pelvis.2 5 1 -.25, f0.4 9 1 .125, f1.4 9 1 -.375
+ stand 0, hip 0 7 17, pelvis 0 -4, chest 0 -2, f0 0 0 0 0 8, f1 0 0 0 0 8
+bunnyhop bike 2.2 5.4, air .88 1.56 82 0 0, hang 1.14 1.3
+ load .38, hip 0 -21 6, pelvis 0 18, chest 0 18, gaze 0, elbow .15 .15, nose 0
+ pull .64, hip 0 -6 -27, pelvis 0 -2, chest 0 -6, nose 26, elbow -.3 -.3
+ pop .88, hip 0 36 -10, pelvis 0 -24, chest 0 -18, nose 47
+ scoop 1.06, hip 0 14 -6, pelvis 0 8, chest 0 10, nose 18, elbow -.1 -.1
+ peak 1.22, hip 0 -10 -15, pelvis 0 22, chest 0 6, gaze 0 -10, nose -8, elbow .1 .1, f0 0 0 0 0 14, f1 0 0 0 0 14
+ reach 1.48, hip 0 6 -4, pelvis 0, chest 0, gaze 0 -8, nose 0, elbow 0, f0 0, f1 0
+ settle 1.9, hip 0 1
+tailwhip bike 2.4 5.4, air .82 1.7 118 0 0, hang 1.46 1.54
+ load .36, hip 0 -21 6, pelvis 0 18, chest 0 18, elbow .15 .15, nose 0
+ pull .6, hip 0 -4 -24, pelvis 0 -2, chest 0 -6, nose 24, elbow -.3 -.3
+ pop .82, hip 0 32 -10, pelvis 0 -18, chest 0 -14, nose 40, whip 0, tuck 0
+ kick .98, air0 11 -52 20 20, air1 11 -52 20 20, hip 0 27 2, pelvis -10 14, chest 8 6, nose 10, tuck 1 1, gaze 0 -22
+ spin 1.16, nose 0, hip 0 22 6, pelvis -6 22, chest 6 12, ride 0 0 0 0 0 6, gaze 0 -34
+ round 1.33, whip 360, tuck 1 1
+ catch 1.47, tuck 0, hip 0 4 -3, pelvis 0 8, chest 0 6, nose 0, ride 0
+ reach 1.64, hip 0 6 -4, pelvis 0, gaze 0 -8
+ settle 2.1, hip 0 1
+trim surf 3.6 7.5, loop 1
+ ~ ride.0 9 1, ride.3 9 1 -.25, ride.5 -5 1, lean.0 5 1, hip.1 4.5 1 .5, chest.0 7 1 .08, chest.1 3 2, h0.1 4 1 .3, h0.2 3 1, h1.1 5 1 .8, gaze.0 4 1 .1
+ glide 0
+bottomturn surf 3 7.5
+ drop .5, ride -12 0 0 22 0 -8, lean 6, hip 0 -5, pelvis 0 4, chest 6 4, gaze 8 -12, h0 0 6 4, h1 0 12
+ load .95, ride -36 0 -10 14 0 12, lean -14, hip -2 -17 -2, pelvis 0 4, chest -6 4, gaze -26 10, h0 -4 10 6, h1 -10 -10 10
+ carve 1.32, ride -30 0 10 -22 0 34, lean -38, hip -1 -18, knee 0 -.3, pelvis 2 -4, chest -4 -6 -8, gaze -50 22, h0 -8 30 4, h1 -14 -26 16
+ drive 1.64, ride -4 0 40 -46 0 18, lean -12, knee 0 -.1, hip 0 -8, pelvis 0 -2, chest 2 -2, gaze -30 18, h0 6 22 4, h1 10 -4 2
+ climb 1.86, ride 16 0 54 -34 0 2, lean 10, hip -2 -10, chest 8 2, gaze -8 6, h0 16 16 -2, h1 6 -4 -2
+ top 2.1, ride 34 0 60 -14 0 -12, lean 12, hip -4 -7 2, chest 18 6, gaze 18 -8, h0 14 10 -4, h1 12 24 2
+ settle 2.56, ride 10 0 20 9 0 -6, lean 4
+cutback surf 3.5 7.5
+ climb .45, ride 24 0 70 -20 0 8, lean -6, hip 0 2, chest 6, gaze 26 -2, h0 0 8 2, h1 0 10
+ turn .88, tau -.15, ride 22 0 100 24 0 -24, lean 22, hip 2 -12, pelvis 8 2, chest 26 2, gaze 56 -8, h0 24 4 -6, h1 -10 22 10
+ carve 1.3, tau -.18, ride -10 0 60 88 0 -30, lean 36, hip 3 -18, pelvis 8, chest 28 0 6, gaze 60 -8, h0 34 -10 -10, h1 -10 30 16
+ back 1.72, tau -.12, ride -14 0 -40 128 0 -8, f1 0, lean 8, hip 0 -8, pelvis 0 2, chest 4 2, gaze -16 2, h0 6 6, h1 -6 14 4
+ snap 2.12, tau -.06, ride -14 0 -100 84 0 -4, lean -2, hip 0 -10, f1 0 0 0 50 16, pelvis -4 2, chest -14 2 -6, gaze -58 10, h0 -6 26 2, h1 -4 -14 8
+ round 2.56, tau 0, ride -8 0 -80 12 0 2, f1 0 0 0 28 8, lean -3, hip 0 -8, chest -8 2, gaze -24 6
+ settle 3.05, ride 0 0 -20 -6 0 3, f1 0, lean -2, hip 0 -2
+tube surf 5 7.5, hang 1.4 3.1
+ ~ ride.0 3 4 0 1 3.6, ride.3 3 4 -.25 1 3.6, hip.1 2 5 0 1 3.6, h1.1 3 6 0 1 3.6
+ stall .55, hip 0 -4 -8, chest -6 2, tau .06, gaze -10 4, h1 -16 10 10
+ tuck 1.2, hip 2 -20 -1, pelvis 12 22, chest -8 22, gaze 2, h0 2 -8 10, h1 -26 16 34, ride -6 0 0 -2 0 10, tau .25
+ hold 3.2, hip 2 -21 1, pelvis 12 24, chest -8 24, gaze 2 2, h0 2 -6 11, h1 -26 18 36, ride -5 0 0 -2 0 10, tau .29
+ out 4.1, hip 0 3, pelvis 0 -4, chest 0 -8, h0 2 34 8, h1 -6 42 2, ride 0 0 30 6 0 -4, tau .02`;
+{ let m; for (const line of TABLE.trim().split('\n')) {
+  const [head, ...rest] = line.split(','), [name, ...a] = head.trim().split(/\s+/), g = rest.length ? groups(rest.join()) : {};
+  if (line[0] !== ' ') { m = MOVES[name] = { ride: a[0], T: +a[1], speed: +a[2], phases: [], sway: {} }; for (const k in g) m[k] = g[k].length > 1 ? g[k] : g[k][0]; }
+  else if (name === '~') m.sway = g; else if (name === '+') m.phases.push(...MOVES[a[0]].phases.map(p => ({ ...p, t: p.t + +(a[1] ?? 0) }))); else m.phases.push({ name, t: +a[0], g });
+} for (const k in MOVES) k[0] === '_' ? delete MOVES[k] : MOVES[k].phases.sort((a, b) => a.t - b.t); }
+
+const jumps = m => { const a = []; for (let i = 0; i < (m.air?.length ?? 0); i += 5) a.push(m.air.slice(i, i + 5).map((v, k) => k > 1 ? v / 100 : v)); return a; };   // [from, to, height, start y, end y]
+function compile(m) {
+  const out = {}; for (const g in CH) out[g] = CH[g].slice(1).map((_, c) => {
+    let k = m.phases.filter(p => p.g[g]).map(p => [p.t, meters(g, p.g[g][c] ?? 0, c)]); if (!k.length) return null;
+    if (m.loop) k = [-1, 0, 1].flatMap(n => k.map(([t, v]) => [t + n * m.T, v])); else { if (k[0][0] > 0) k.unshift([0, 0]); if (k.at(-1)[0] < m.T) k.push([m.T, m.stay || /flip|whip/.test(g) ? k.at(-1)[1] : 0]); }   // every move starts and ends in its stance, so moves can follow each other
+    const q = curve(k); if (g === 'hip' && c === 1) for (const [t0, t1, h, y0, y1] of jumps(m)) { const i = k.findIndex(x => abs(x[0] - t0) < .02); if (i > 0) q.l[i] = min((4 * h + y1 - y0) / (t1 - t0), 3 * (k[i][1] - k[i - 1][1]) / (k[i][0] - k[i - 1][0])); }   // at take-off the hips already move at launch speed
+    return q;
+  }); return out;
+}
+/** overlap: chest and hands follow the hips, the eyes arrive first */
+const LAG = { chest: .02, h0: .045, h1: .06, gaze: -.09 }, spring = x => x > 0 ? exp(-5.5 * x) * sin(8.5 * x) * 2.27 : 0;   // landing spring: peaks at 1 after .12 s, small overshoot, settles
+/** meters traveled, with braking for a bail */
+export const distance = (m, t) => { const [a, b] = m.stop ?? [1e9, 2e9], u = clamp((t - a) / (b - a)); return m.speed * (min(t, a) + (b - a) * u * (1 - u / 2)); };
+/** what is happening in the game -> the time to sample. Give it one of these, all in seconds:
+    held: the jump key is down | since, left: from take-off (or the start of a trick) and until touchdown | down: since touchdown | on: on the rail, on two wheels, in the tube */
+export function playhead(name, { held, since, left, down, on }) {
+  const m = MOVES[name], [a, b] = m.air ?? [], [h0, h1] = m.hang ?? [], w = h1 - h0;
+  if (held >= 0) return m.phases[0].t * (.7 * (1 - exp(-held / .07)) + .3 * min(1, held / .5));      // the knees answer at once, then sink on
+  if (down >= 0) return b + down; if (on >= 0) return h0 + w - abs(on % (2 * w) - w);                  // to and fro, so the balance never freezes
+  const all = since + left; if (all <= b - a) return a + since * (b - a) / all;                         // a small hop plays the whole move faster
+  return since < h0 - a ? a + since : left < b - h1 ? b - left : lerp(h0, h1, (since - h0 + a) / (all - (b - a - w)));   // a big one hangs at the peak
+}
+/** the knees give way x seconds after a touchdown at `hit` meters per second, then push back up: hips first, then chest, hands and head */
+export function bounce(out, x, hit, k = 1) {
+  const a = min(.34, hit / 19.3) * k, f = d => a * spring(x - d), fold = out.on === 'bike' ? 25 : 55;                                       // it starts at falling speed, so the hips never kink
+  out.hip[1] -= f(0); out.pelvis[1] += fold * f(.01); out.chest[1] += fold * f(.03); out.gaze[1] -= 30 * f(.06); out.h0[1] -= .55 * f(.05); out.h1[1] -= .55 * f(.07);
+}
+/** the whole pose of a move at time t as plain numbers. No state: the same t always gives the same pose. live leaves out the built-in jump height and landing */
+export function sample(name, t, out = {}, live) {
+  const m = MOVES[name], A = BASE[m.ride], B = BASE[m.to ?? m.ride], [s0, s1] = m.swap ?? [9, 10], mix = ease((t - s0) / (s1 - s0)), wrap = x => m.loop ? ((x % m.T) + m.T) % m.T : x, C = m.curves ??= compile(m); t = wrap(t);
+  for (const g in CH) { const f = /^f\d/.test(g) ? +(mix > .5) : mix, x = wrap(t - (LAG[g] ?? 0)), o = out[g] ??= [];
+    A[g].forEach((a, c) => { const w = m.sway[g + '.' + c]; o[c] = lerp(a, B[g][c], f) + (C[g][c] ? read(C[g][c], x) : 0); if (w) o[c] += meters(g, w[0], c) * sin((t / m.T * w[1] + (w[2] ?? 0)) * TAU) * (w[4] ? ease((t - w[3]) / .25) * (1 - ease((t - w[4]) / .25)) : 1); }); }
+  out.ride[4] -= out.nose[0]; if (m.pedal) out.crank[0] = t / m.T * 360;
+  out.on = mix > .5 ? m.to : m.ride; out.y = 0; if (!live) for (const [t0, t1, h, y0, y1] of jumps(m)) if (t >= t0) {
+    const u = (t - t0) / (t1 - t0); if (u < 1) { out.y = lerp(y0, y1, u) + 4 * h * u * (1 - u); break; } out.y = y1; bounce(out, t - t1, (4 * h - y1 + y0) / (t1 - t0), ease((m.T - t) / .3));
+  }
+  if (m.plant) { const [i, a, b, x, z] = m.plant; out.step[i] = ease((t - a + .13) / .13) * (1 - ease((t - b) / .1)); out['at' + i] = [x / 100, 0, z / 100 - m.speed * (t - a)]; }   // the pushing foot is nailed to the passing ground
+  out.floor = m.floor; out.phase = m.phases.filter(p => t >= p.t - .06).at(-1)?.name ?? 'roll'; return out;
+}
+/* ============================ RIDER KIT: end ============================ */
+
+// ---------- stage: an ocean promenade just before the sun goes
+const { mrt, pass, fog, uv, vec4, screenUV, builtinAOContext, packNormalToRGB, unpackRGBToNormal } = TSL, SUN = V(-.50, .185, .84).normalize(), ask = new URLSearchParams(location.search), $ = id => document.getElementById(id);
+const renderer = new THREE.WebGPURenderer({ powerPreference: 'high-performance' }), canvas = renderer.domElement;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.NeutralToneMapping; await renderer.init();   // Neutral keeps peach and rose; ACES and AgX gray them
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, .1, 900), travel = uniform(0);
+/** the whole sky as a function of direction: background, haze and ambient light all read it, so they always agree */
+const skyColor = Fn(([d, detail]) => {
+  const e = d.y.max(0), s = d.dot(vec3(...SUN)).max(0), flat = d.xz.normalize(), az = flat.dot(vec2(SUN.x, SUN.z).normalize()).mul(.5).add(.5).max(0);   // az: 1 toward the sun
+  const low = mix(color(0xffdcbc), color(0xffd58a), az.pow(1.5)), mid = mix(color(0xf6b6ab), color(0xffab78), az.pow(1.3)), high = mix(color(0xb9a6da), color(0xd79bb4), az.pow(1.6));
+  let c = mix(mix(mix(low, mid, ss(0, .10, e)), high, ss(.06, .24, e)), color(0x6d84cf), ss(.18, .75, e)); const add = (rgb, k) => c = mix(c, rgb, k.mul(detail));
+  const p = d.xz.div(e.add(.10)), n = noise(p.mul(vec2(.10, .032)).add(.37)).r.mul(noise(p.mul(vec2(.31, .07))).g).mul(1.9);   // evening cirrus, lit from below
+  add(mix(color(0xffd6bd), color(0xffe6bd), az), ss(.45, 1, n).mul(ss(.03, .16, e)).mul(ss(.75, .3, e)).mul(.6));
+  const hill = noise(flat.mul(.23).add(.61)).r.mul(.13).sub(.032).mul(ss(-.15, .3, flat.x)).add(noise(flat.mul(.5)).g.mul(.02).sub(.006).mul(ss(.1, -.3, flat.y))), above = ss(-.002, .001, d.y);
+  add(mix(low, color(0xa58bb8), .62), ss(-.0015, .0015, hill.sub(d.y)).mul(above));
+  const far = float(128).div(d.x.max(.03)), z = d.z.mul(far).add(travel).div(7.8), y = d.y.mul(far).add(1.2), id = noise(vec2(z.floor().mul(.0823), .4)), h = id.r.mul(9).add(5), at = v => v.mul(3).fract().sub(.5).abs();   // the Sunset District: pastel houses 128 m inland
+  const town = mix(mix(color(0xf6dcc0), mix(color(0xe9b9a4), color(0xc3d3d6), ss(.4, .6, id.b)), ss(.35, .65, id.g)), color(0x8d8fae), ss(.27, .25, at(z)).mul(ss(.29, .27, at(y.div(h)))).mul(ss(.12, .04, z.fwidth())).mul(.55));
+  add(mix(low, town, .55), ss(.05, -.05, y.sub(h)).mul(ss(.12, .5, d.x)).mul(above));
+  return c.add(color(0xff9a48).mul(s.pow(9).mul(.26))).add(color(0xffc983).mul(s.pow(140).mul(.8))).add(vec3(16, 13.4, 9.3).mul(ss(.99965, .99985, s).mul(detail)));
+});
+scene.backgroundNode = skyColor(TSL.positionWorldDirection, 1);
+const mesh = (g, m, to = scene) => { const o = new THREE.Mesh(g, m); o.receiveShadow = true; o.frustumCulled = false; to.add(o); return o; }, std = o => new THREE.MeshStandardNodeMaterial(o);
+{ const env = new THREE.Scene(), m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide }), d = positionLocal.normalize(); m.colorNode = mix(skyColor(d, 0), color(0xb58a78).mul(.6), ss(.02, -.12, d.y)); mesh(new THREE.SphereGeometry(50, 48, 24), m, env); scene.environment = new THREE.PMREMGenerator(renderer).fromScene(env, 0, .1, 100).texture; scene.environmentIntensity = .95; }
+const sun = new THREE.DirectionalLight(0xffbd82, 4.4); sun.position.copy(SUN).multiplyScalar(18); sun.castShadow = true; sun.shadow.mapSize.setScalar(2048); Object.assign(sun.shadow.camera, { left: -3.4, right: 3.4, top: 3.4, bottom: -3.4, near: 1, far: 60 }); Object.assign(sun.shadow, { normalBias: .012, radius: 2.2 }); scene.add(sun);
+const away = positionWorld.sub(cameraPosition); scene.fogNode = fog(skyColor(away.normalize().mul(vec3(1, 0, 1)).add(vec3(0, .012, 0)), 0), ss(8, 210, away.length()).pow(.8));   // haze takes the color of the sky behind it
+// slabs and a lane line under the rider, dunes to the east (+x), sea wall, sand and the Pacific to the west. The ground slides past; the rider stays at the origin
+const land = new THREE.PlaneGeometry(2, 2, 90, 150).rotateX(-PI / 2), ground = mesh(land, std()), wall = mesh(new THREE.BoxGeometry(.42, .62, 600), std({ color: 0xe0d6c6, roughness: .9 })); wall.position.set(-7.2, .31, 40);
+{ const P = land.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i); P.setX(i, 14 * x + 70 * x ** 3 + (x < -.7 ? 900 * (x + .7) : 0)); P.setZ(i, 40 + 30 * z + 260 * z ** 3); }   // finest near the rider
+  const L = positionGeometry, w = positionWorld, p = w.xz.add(vec2(0, travel)), n = noise(p.mul(.11)).r, fine = noise(p.mul(.9)).g, sea = ss(.2, -.2, w.x.add(24).add(noise(vec2(p.y.mul(.013), .3)).r.mul(9))), m = ground.material;
+  m.positionNode = vec3(L.x, ss(6.5, 15, L.x).mul(noise(vec2(L.x, L.z.add(travel)).mul(.021)).level(0).r.mul(3).sub(.55)).sub(ss(-7.4, -7.6, L.x).mul(3.6)).sub(ss(-8, -40, L.x).mul(1.4)), L.z);
+  const g = p.div(2.4), f = g.fract().sub(.5).abs(), fw = g.fwidth().mul(1.2), line = k => ss(float(.4965).sub(fw[k]), float(.4965).add(fw[k]), f[k]), joint = line('x').max(line('y')).mul(ss(.10, .02, fw.y)), slab = noise(g.floor().mul(.173).add(.08)).b;
+  let c = mix(color(0xccd4d2).mul(slab.mul(.16).add(.88)).mul(n.mul(.26).add(.84)).mul(joint.mul(.42).oneMinus()), color(0xf3e2a6), ss(.055, .045, w.x.sub(3.1).abs()).mul(fine.mul(.6).add(.5)));
+  c = mix(c, mix(color(0x7f9862), color(0xe6d3a0), ss(.42, .72, n.add(fine.mul(.26)))), ss(5.9, 6.1, w.x.add(fine.mul(.5))));
+  m.colorNode = mix(mix(c, color(0xe9cfa6), ss(-7.5, -7.6, w.x)), color(0x4d7f9b), sea).mul(fine.mul(.2).add(.9)); m.roughnessNode = mix(n.mul(.3).add(.6), .13, sea);
+  const chop = vec3(noise(p.mul(.045)).r.add(noise(p.mul(.21)).g.mul(.5)).sub(.75), 0, noise(p.mul(.052).add(.4)).b.sub(.5)).mul(sea.mul(.34));
+  m.normalNode = cameraViewMatrix.transformDirection(normalWorld.add(chop).add(vec3(SUN.x, 0, SUN.z).mul(sea.oneMinus().mul(.40))).normalize()); }   // a low sun barely lights flat ground: lean its normal toward the light so the street glows
+
+// ---------- a small breaking wave for the surf moves (the real one is in wave.html). It stands still under the rider while its texture streams past
+/** rows: life, then 13 points x y of the section in thousandths of the height H: flats, trough, face, lip (7th), back */
+const H = 2.35, LX = 6.5 * H, WAVE = mm(`0 4000 0 2400 0 1500 30 950 140 550 380 250 660 0 860 -250 950 -600 930 -1100 740 -1900 400 -3000 100 -4500 0|250 4000 0 2200 -30 1200 -50 620 60 320 320 180 660 120 930 -80 1030 -450 1000 -1000 780 -1800 400 -3000 100 -4500 0|450 4000 0 2100 -40 1050 -80 380 30 40 360 100 740 550 930 280 1090 -300 1050 -1000 800 -1800 400 -3000 100 -4500 0
+|620 4000 0 2000 -40 950 -90 220 30 -140 420 160 880 1120 560 780 1020 50 1100 -900 820 -1800 400 -3000 100 -4500 0|780 4000 0 2000 -30 950 -80 240 20 -120 400 280 860 1520 20 1220 800 350 1060 -800 800 -1800 380 -3000 100 -4500 0|1000 4000 0 2600 0 2100 20 1950 50 1880 120 1860 220 1800 340 1450 560 750 620 -400 500 -1600 260 -3000 60 -4500 0`);
+/** a point of the wave. v 0..12 runs along the section; life from swell (0) through barrel (.7) to white water (1) */
+const wavePoint = (v, z, life) => { const t = clamp(life - z / LX); let k = 0; while (k < 4 && t > WAVE[k + 1][0]) k++; const A = WAVE[k], B = WAVE[k + 1], f = ease((t - A[0]) / (B[0] - A[0])), i = clamp(floor(v), 0, 11), u = v - i, w = 1 - u;
+  const at = c => { const [o, p, r, s] = [i - 1, i, i + 1, i + 2].map(j => lerp(A[clamp(j, 0, 12) * 2 + c], B[clamp(j, 0, 12) * 2 + c], f)), m = i === 6 ? r - p : (r - o) / 2, n = i === 5 ? r - p : (s - p) / 2; return (w * w * (1 + 2 * u) * p + u * w * w * m + u * u * (3 - 2 * u) * r - u * u * w * n) * H; }; return V(at(1), at(2), z); };   // the lip is a sharp corner
+/** foam lace: bright where the cells around scattered points meet. Values are ranks, so lace > 1 - cover paints just that share of the water */
+const lace = (() => { const n = 256, d = new Float32Array(n * n), o = new Uint8Array(n * n), r = (x, y, k) => { const h = sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return h - floor(h); };
+  const walls = (x, y, s) => { let a = 9, b = 9; x *= s; y *= s; for (let j = floor(y) - 1, k = 0; k < 9; k++) { const X = floor(x) - 1 + k % 3, Y = j + floor(k / 3), u = (X + s) % s, v = (Y + s) % s, l = len(X + r(u, v, s) - x, Y + r(u, v, s + 1) - y) / (.62 + .75 * r(u, v, s + 2)); if (l < a) { b = a; a = l; } else b = min(b, l); } return b - a; };
+  d.forEach((_, i) => { const x = i % n / n, y = floor(i / n) / n, w = sin(x * TAU * 3 + sin(y * TAU * 2) * 2) * sin(y * TAU * 4 + sin(x * TAU * 3)), p = x + w * .012, q = y + sin(x * TAU * 5 + 2) * .008; d[i] = -min(walls((p + 1) % 1, (q + 1) % 1, 8) + .1, walls((p + 1) % 1, (q + 1) % 1, 17) * 1.25 + .16 + w * .08, walls(x, y, 41) * 1.6 + .34 + w * .1); });
+  Uint32Array.from(d.keys()).sort((a, b) => d[a] - d[b]).forEach((k, i) => o[k] = i / n / n * 256); const T = Object.assign(new THREE.DataTexture(o, n, n, THREE.RedFormat), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true }); return p => texture(T, p).r; })();
+const boardAt = uniform(V()), boardTo = uniform(V(0, 0, 1)), swell = new THREE.PlaneGeometry(1, 1, 72, 150), sea = mesh(swell, new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide, ior: 1.33 }));
+{ const { position: P, uv: T } = swell.attributes; for (let i = 0; i < P.count; i++) { const c = i % 73, u = floor(i / 73) / 75 - 1, z = 8 + 26 * u + (u > 0 ? 260 : 60) * u ** 3, p = wavePoint(c / 6, z, .5); P.setXYZ(i, c ? c < 72 ? p.x : -500 : 90, p.y, z); T.setXY(i, c / 6, clamp(.5 - z / LX)); } swell.computeVertexNormals();
+  const { x: v, y: life } = uv(), q = vec2(positionLocal.z.add(travel), v), n = noise(q.mul(vec2(.05, .11))), fine = noise(q.mul(vec2(.32, .16))), d = positionLocal.sub(boardAt), back = d.dot(boardTo).negate(), near = ss(26, 5, positionView.z.negate());   // v is about one meter
+  const wake = ss(back.mul(.13).add(.21), back.mul(.05).add(.05), d.add(boardTo.mul(back)).length()).mul(ss(-.75, -.2, back)).mul(back.max(0).mul(-.45).exp()), lip = blob(v.sub(5.97).div(n.b.mul(.34).add(.02)), float(0)).mul(ss(.30, .55, life)), wash = ss(.80, 1.02, life.add(n.r.sub(.5).mul(.22))).mul(ss(-.2, .6, v)).mul(ss(11, 8, v));
+  // cover: the share of water under foam. Threads are old foam, drawn up the face by the rising water
+  const threads = ss(.40, .78, n.g.add(life.mul(.34)).sub(.06)).mul(ss(1.2, 3.4, v)).mul(ss(6.6, 5.2, v)).mul(.40), cover = threads.max(lip).max(wash).max(wake.mul(.92)), web = lace(q.mul(vec2(.55, .13)).add(n.rg.mul(.06))).mul(.6).add(mix(lace(q.mul(vec2(1.5, .42)).add(.4)), lace(q.mul(vec2(.7, .9))), ss(.1, .4, lip)).mul(.44)).add(cover).sub(1), here = ss(.04, .16, cover);
+  const blur = web.fwidth(), foam = ss(blur.mul(-.6), blur.add(.14), web).mul(here), thick = ss(0, .6, web).mul(here), thin = ss(3.4, 6, v).mul(ss(9, 6.2, v)).mul(ss(0, .4, life)), m = sea.material;
+  const deep = mix(4.2, .55, thin).mul(noise(q.mul(vec2(.36, .035))).a.mul(.9).add(.55)), glow = vec3(-1.8, -.64, -.86).mul(deep).exp();   // light that came through the wave: red dies first, so thin water glows gold, then jade, then bottle green
+  m.colorNode = mix(mix(color(0x0d3b37), color(0x5f9c8c), ss(-.3, .5, web).mul(here).mul(.5)), color(0xfff2e6), foam.mul(thick.mul(.45).add(.55))); m.roughnessNode = mix(mix(.55, .34, near), .85, foam);
+  // ripples from nested sines: a magnified texture would show its texels in the reflection. Each fades out before it gets finer than the pixels
+  const wave = (a, height) => { const s = a.sin(); return [s, s.mul(height).mul(ss(1.3, .3, a.fwidth()))]; }, [s1, b1] = wave(q.x.mul(.9).add(v.mul(.8).add(q.x.mul(.31)).sin().mul(1.7)), .028), [s2, b2] = wave(q.x.mul(2.3).sub(v.mul(1.1)).add(s1.mul(1.3)), .018), [s3, b3] = wave(q.x.mul(1.7).add(v.mul(3.4)).add(s2.mul(1.2)), .011);
+  m.normalNode = bumped(b1.add(b2).add(b3).add(wave(q.x.mul(8.5).add(v.mul(6.1)).add(s3.mul(2.2)).add(s2.mul(1.9)), .0042)[1].mul(near)).mul(near.mul(.95).add(.05)));
+  const top = vec3(2, 1.36, .84), knee = top.mul(.55), room = top.sub(knee), lit = TSL.output.rgb; m.receivedShadowNode = s => s.mul(mix(near.mul(.32).add(.24), 1, foam)); m.outputNode = vec4(lit.min(knee).add(room.mul(lit.sub(knee).max(0).div(room).negate().exp().oneMinus())), 1);   // the path of the sun stays gold instead of burning to white: less direct light on bare water, and a soft ceiling
+  m.emissiveNode = glow.mul(vec3(.62, .55, .40)).add(vec3(.004, .020, .017)).mul(foam.oneMinus()).add(foam.mul(vec3(.16, .13, .13))); }
+
+// ---------- pipeline (engine note F02): prepass normals, half-size SSAO, 4x multisampling, light bloom
+const rp = new THREE.RenderPipeline(renderer), pre = pass(scene, camera, { type: THREE.UnsignedByteType }); pre.transparent = false; pre.setMRT(mrt({ output: packNormalToRGB(normalView) }));
+const ao = ssao(pre.getTextureNode('depth'), TSL.sample(p => unpackRGBToNormal(pre.getTextureNode().sample(p))), camera); ao.resolutionScale = .5; ao.radius.value = .35; ao.intensity.value = 1.5;
+const main = pass(scene, camera, { samples: 4 }); main.contextNode = builtinAOContext(ao.getTextureNode().sample(screenUV).r); const glow = bloom(main.min(2), .14, .5, .95); glow.setResolutionScale(.25); rp.outputNode = main.add(glow);
+
+// ---------- page: what a game does each frame is frame()
+const toSun = away.normalize().dot(vec3(...SUN)).max(0).pow(3); Rider.mat = kitMaterial({ rim: vec3(2.6, 1.35, .62).mul(toSun).add(vec3(.42, .34, .36)) });   // warm edges when you look toward the sun
+const street = new Rider(), surfer = new Rider(true), rides = { skate: new Skateboard(), bike: new Bike(), surf: new Surfboard() }, rail = new Kit(), LONG = 6.6;
+rail.tube('rail', rod(V(0, .4, 0), V(0, .4, LONG), .024), 14, METAL); for (const z of [.5, LONG / 2, LONG - .5]) rail.tube('rail', rod(V(0, 0, z), V(0, .39, z), .018), 12, METAL);
+const railMesh = rail.build(Rider.mat); scene.add(railMesh, ...[street, surfer, ...Object.values(rides)].map(o => o.mesh));
+/** cameras, from the rider: position, look at, lens. On the wave they stand on the open side of the face, or right behind the rider in the tube */
+const VIEWS = { side: [[-5.2, 1.15, .9], [0, .84, 0], 27], front: [[-1.3, 1.25, 4.6], [0, .85, 0], 28], chase: [[.55, 1.35, -3.3], [-.05, .95, .8], 60], close: [[-1.35, 1.50, 1.35], [0, 1.28, .05], 30] }, TUBE = [[.55, .42, -2.05], [.46, .98, 1], 60];
+const SURF = { side: [[4.6, .95, 3.1], [0, .72, 0], 30], front: [[1.7, 1.15, 5], [0, .75, 0], 30], chase: [[2.9, 1.35, -3.1], [-.3, .55, 1], 60], close: [[1, 1.35, 1.9], [0, .95, .05], 32] };
+const p = {}, eye = V(), aim = V(), WEST = M().makeRotationY(Math.atan2(SUN.x, SUN.z));   // the wave runs straight toward the sun
+function frame(t, name, view = 'side') {
+  const m = MOVES[name], wet = m.ride === 'surf', root = M(), deck = M(); sample(name, t, p); travel.value = distance(m, m.loop ? t : min(t, m.T)); const at = [...p.ride];
+  street.mesh.visible = ground.visible = wall.visible = !wet; surfer.mesh.visible = sea.visible = wet; railMesh.visible = !!m.rail; if (m.rail) railMesh.position.z = m.speed * (m.rail[0] - t) + .2;
+  if (wet) {                                                                    // the board lies on the water with its uphill rail in it; the rider stands nearly plumb, less so on a steep face, or their head would dip into it
+    const v = 2 + 4 * at[0], z = at[2], life = p.tau[0], P = wavePoint(v, z, life), N = cross(to(P, wavePoint(v + .06, z, life)), to(P, wavePoint(v, z + .06, life))).normalize();
+    const stand = up => { const Z = sum(V(0, 0, 1), up, -up.z).normalize(); return mul(WEST, M().makeBasis(cross(up, Z), up, Z).setPosition(P), M().makeRotationY(at[3] * RAD)); }; deck.copy(stand(N.clone().lerp(UP, .16).normalize())); root.copy(stand(N.clone().lerp(UP, .50 + .24 * N.y).normalize()));
+    sea.position.set(0, 0, (life - .5) * LX).applyMatrix4(WEST); sea.quaternion.setFromRotationMatrix(WEST); boardAt.value.copy(P).setZ(z - (life - .5) * LX); boardTo.value.set(0, 0, 1).transformDirection(mul(WEST.clone().invert(), deck)); at[0] = at[2] = at[3] = 0; aim.copy(P);
+  } else { deck.copy(root.makeTranslation(0, p.y, 0)); aim.set(p.hip[0] * .5, p.y * .72 + (p.hip[1] - BASE[p.on].hip[1]) * .45, m.stop ? p.hip[2] * .7 : 0); }   // the camera follows a jump, but not all the way
+  for (const k in rides) {
+    const next = k === m.to, [x, y, z, yaw, pitch, roll] = next ? p.ride2 : at, [h, d] = { skate: [.028, -.2], bike: [.254, -.47], surf: [0, -.35] }[k]; if (!(rides[k].mesh.visible = next ? t > m.swap[0] - .4 : k === m.ride)) continue;   // the next ride rolls in from behind. Pitch turns about the back wheel
+    const b = mul(deck, shift(x, (next ? max(y, -p.y) : y) + h, z + d), M().makeRotationFromQuaternion(turnTo(yaw, pitch, roll))); rides[k].place(mul(b, shift(0, -h, -d)), { spin: travel.value / h, flip: p.flip[0], whip: p.whip[0], steer: p.steer[0], crank: p.crank[0] * RAD, tilt: p.tilt[0] });
+  }
+  (wet ? surfer : street).pose(p, root, rides[p.on]);
+  const [e, a, lens] = name === 'tube' && view === 'chase' ? TUBE : (wet ? SURF : VIEWS)[view], turn = v => wet ? v.applyMatrix4(WEST) : v; camera.position.copy(turn(eye.set(...e).multiplyScalar(1 + p.y * .10).add(aim))); camera.fov = lens; camera.updateProjectionMatrix(); camera.lookAt(turn(eye.set(...a).add(aim)));
+}
+let timer, cpu = 0, busy = 0; try { timer = new THREE.GPUTimer(renderer); } catch {}
+function draw(t, move, view) {
+  const a = performance.now(), time = timer && !busy; frame(t, move, view); cpu += (performance.now() - a - cpu) * .1; if (time) { busy = 1; timer.begin(); } rp.render();
+  if (time) timer.end().then(r => { busy = 0; if (r) $('ms').textContent = `GPU ${r.delta.toFixed(1)} ms   pose ${cpu.toFixed(2)} ms`; }); $('tag').textContent = `${move}  ${p.phase}`;   // never wait for the timer inside a frame
+}
+addEventListener('resize', (window.fit = () => { renderer.setPixelRatio(min(devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; })); fit(); if (ask.has('clean')) $('tag').hidden = $('ms').hidden = true;
+window.moves = Object.keys(MOVES); window.rig = { street, surfer, rides, p, frame, sample, playhead, bounce, MOVES, travel, renderer, rp, timer, sea, camera, views: { VIEWS, SURF, TUBE } };
+window.shot = async (t, view = 'side', move = 'ollie') => { await new Promise(requestAnimationFrame); draw(t, move, view); return `${move} ${t} ${p.phase} ${view}`; };   // passes redraw once per browser frame, so wait for the next one
+for (const m of ['trim', 'pedal', 'push']) await shot(0, 'side', m);             // build every shader before the show starts
+$('wait').replaceWith(canvas);
+const only = ask.get('move'), angle = ask.get('view');
+if (ask.has('t')) { const hold = () => shot(+ask.get('t'), angle ?? 'side', only ?? 'ollie'); await hold(); addEventListener('resize', hold); }
+else if (!ask.has('manual')) {                                                  // the show: every move from a good angle, with a soft dip between
+  const show = only ? [only + ' side'] : 'push side|ollie side|kickflip front|manual side|grind chase|swap side|pedal chase|bunnyhop side|tailwhip side|trim front|bottomturn side|cutback chase|tube chase|bail side'.split('|'); let i = 0, t0;
+  renderer.setAnimationLoop(now => { t0 ??= now; const [move, view] = show[i].split(' '), m = MOVES[move], end = m.loop ? m.T * ceil(3.4 / m.T) : m.T, t = (now - t0) / 1000; if (t >= end) { i = (i + 1) % show.length; t0 = now; return; } draw(t, move, angle ?? view); canvas.style.opacity = only ? 1 : ease(t / .22) * ease((end - t) / .22); });
+}
+window.ready = true;
+</script></body></html>

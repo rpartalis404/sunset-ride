@@ -1,0 +1,55 @@
+// THE LIGHT OF THE CONCERT in Kezar Stadium: the oil and color show on the screen behind the band, the lamps on the front truss with their beams (faint on a clear evening, tall in the fog), and soap bubbles in the low sun.
+//   const light = makeLightshow(world)      light.update(dt, told)      world.stage {x, y, z, wide, deep, screen: {x, y, z, w, h}, lamps: [[x, y, z], ...]} comes from the architect, world.concert {bubbles: [[x, y, z], ...]} from the people
+// Three draws, everything moves on the graphics chip. Nobody sees it from farther away than the gate.
+import * as THREE from 'three/webgpu';
+import {vec2, vec3, float, attribute, varying, uniform, uv, abs, max, min, step, mix, dot, length, normalize, pow, exp, sin, cos, cross, fract, floor, clamp, smoothstep, reflect, positionLocal, positionWorld, cameraPosition} from 'three/tsl';
+import {tU} from '../shared/base.js';
+import {noi} from '../shared/noise.js';
+import {scene, fogMix, depthN, skyNow, sunU, sunC} from '../shared/sky.js';
+import {rnd} from '../shared/frame.js';
+import {Kit} from '../shared/kit.js';
+import {kitMesh, movingM} from '../shared/paint.js';
+const FAR = 420, beatU = uniform(.5);   // beat: 0..1, how much the music swells
+const seen = (at, k) => { const e = at.sub(cameraPosition), l = length(e); return exp(depthN(e.div(l), l).mul(-k)); };
+/** colored oil and water between two bowls of glass on an old projector: slow blobs with dark rims that swell with the music, a dozen warm and sea colors */
+function oil(wide, high) {
+  const m = new THREE.MeshBasicNodeMaterial(), t = tU, p = uv().sub(.5).mul(vec2(wide / high, 1)).toVar();
+  const w1 = noi(p.mul(.21).add(vec2(t.mul(.0061), t.mul(-.0043)))).rb.sub(.5), w2 = noi(p.mul(.33).add(w1.mul(.55)).add(vec2(t.mul(-.0052), .37))).rb.sub(.5), q = p.mul(.30).add(w1.mul(.34)).add(w2.mul(.22 )).toVar();
+  const a = noi(q.add(vec2(.13, t.mul(.0035)))).r, b = noi(q.mul(1.7).add(vec2(t.mul(.0027), .61))).r, big = a.mul(.72).add(b.mul(.36)).add(beatU.mul(.05)).toVar();
+  const cell = fract(big.mul(6.5)), rim = smoothstep(.0, .10, cell).mul(smoothstep(1, .86, cell)), k = floor(big.mul(6.5)), hue = k.mul(.37).add(t.mul(.011)).add(b.mul(.35));
+  const c = cos(vec3(hue, hue.add(.31), hue.add(.60)).mul(6.283)).mul(.5).add(.5), deep = mix(vec3(.62, .05, .34), vec3(1.0, .42, .05), c.r), cool = mix(vec3(.03, .30, .52), vec3(.10, .66, .44), c.g), color = mix(deep, cool, smoothstep(.45, .62, c.b));
+  const bubbles = noi(q.mul(5.3).add(vec2(0, t.mul(.013)))).b, drops = smoothstep(.70, .76, bubbles).mul(.5), edge = smoothstep(.5, .43, abs(uv().x.sub(.5))).mul(smoothstep(.5, .41, abs(uv().y.sub(.5))));
+  m.colorNode = color.mul(rim.mul(.86).add(.14)).mul(cell.mul(.45).add(.75)).add(vec3(1, .86, .55).mul(drops).mul(rim)).mul(edge.mul(.94).add(.06)).mul(beatU.mul(.45).add(1.0)).mul(fogMix.mul(.9).add(1)); return m;
+}
+/** the beams: each a card that turns around its own axis toward the camera. dir swings slowly */
+const TINTS = [[1, .52, .16], [1, .16, .34], [.20, .62, 1], [.62, .24, 1], [1, .52, .16], [.12, .85, .60], [1, .16, .34], [.20, .62, 1]];
+function beams(lamps, aim) {
+  const o = [], d = [], q = [], c = [], i = []; lamps.forEach((l, k) => { const to = [aim[0] + (k - (lamps.length - 1) / 2) * 2.6 - l[0], aim[1] - l[1], aim[2] - l[2]], n = Math.hypot(...to); for (const [x, y] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { o.push(...l); d.push(to[0] / n, to[1] / n, to[2] / n, rnd(k * 17 + 3)); q.push(x, y); c.push(...TINTS[k % TINTS.length]); } const b = k * 4; i.push(b, b + 1, b + 2, b, b + 2, b + 3); });
+  const g = new THREE.BufferGeometry(), set = (n, a, s) => g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(a), s)); set('position', o, 3); set('way', d, 4); set('q', q, 2); set('tint', c, 3); g.setIndex(i);
+  const m = new THREE.MeshBasicNodeMaterial({transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide}), W = attribute('way', 'vec4'), Q = attribute('q', 'vec2'), from = attribute('position', 'vec3'), swing = sin(tU.mul(.31).add(W.w.mul(17))).mul(.16), rise = sin(tU.mul(.23).add(W.w.mul(29))).mul(.10), dir = normalize(W.xyz.add(vec3(swing, rise, 0))), long = mix(float(9), float(17), fogMix), mid = from.add(dir.mul(Q.y.mul(long))), side = normalize(cross(dir, mid.sub(cameraPosition)));
+  m.positionNode = mid.add(side.mul(Q.x).mul(Q.y.mul(long).mul(.13).add(.13))); const v = varying(Q), see = varying(seen(from, .5)), f = float(1).sub(abs(v.x)), soft = f.mul(f).mul(float(3).sub(f.mul(2)));
+  m.colorNode = varying(attribute('tint', 'vec3')).mul(soft).mul(pow(float(1).sub(v.y), 1.6)).mul(mix(float(.055), float(.80), fogMix)).mul(beatU.mul(.5).add(.75)).mul(see).add(vec3(1, .9, .75).mul(smoothstep(.035, .0, v.y)).mul(soft).mul(see).mul(.9)); const mesh = new THREE.Mesh(g, m); mesh.name = 'stage beams'; mesh.frustumCulled = false; mesh.userData = {noAO: true}; mesh.renderOrder = 4; return mesh;
+}
+/** soap bubbles: they are blown near somebody, rise, and sail away with the evening wind from the sea. One sees their rim, a stripe of colors and the sun in them */
+function bubbles(from, count = 110) {
+  const ball = new THREE.IcosahedronGeometry(1, 2), g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', ball.getAttribute('position')); if (ball.index) g.setIndex(ball.index); const A = new Float32Array(count * 4), B = new Float32Array(count * 4); for (let k = 0; k < count; k++) { const f = from[k % from.length]; A.set([f[0], f[1], f[2], rnd(k * 13 + 1)], k * 4); B.set([rnd(k * 7 + 2), rnd(k * 5 + 9), rnd(k * 3 + 4), .016 + .042 * rnd(k * 11 + 6) ** 1.6], k * 4); } g.setAttribute('born', new THREE.InstancedBufferAttribute(A, 4)); g.setAttribute('own', new THREE.InstancedBufferAttribute(B, 4)); g.instanceCount = count;
+  const m = new THREE.MeshBasicNodeMaterial({transparent: true, depthWrite: false, fog: false}), F = attribute('born', 'vec4'), O = attribute('own', 'vec4'), LONG = 11, age = fract(tU.div(LONG).add(F.w)), t = age.mul(LONG), burst = floor(tU.div(LONG).add(F.w)), puff = fract(sin(burst.mul(12.9).add(F.w.mul(78.2))).mul(4375.5));
+  const drift = vec3(t.mul(O.x.mul(.35).add(.42)).add(sin(t.mul(1.1).add(O.y.mul(9))).mul(.16)), t.mul(.30).mul(O.y.mul(.8).add(.35)).add(sin(t.mul(1.7).add(O.z.mul(9))).mul(.07)), sin(t.mul(.8).add(O.x.mul(9))).mul(.22).add(O.z.sub(.5).mul(t).mul(.34)).add(puff.sub(.5).mul(.3))), size = O.w.mul(smoothstep(0, .05, age)).mul(smoothstep(1, .985, age)), n = attribute('position', 'vec3') /* (positionLocal is already the moved one here) */, wob = sin(t.mul(5).add(O.x.mul(6))).mul(.07).mul(smoothstep(.25, 0, age));
+  m.positionNode = F.xyz.add(drift).add(n.mul(vec3(wob.add(1), float(1).sub(wob), wob.add(1))).mul(size)); const N = normalize(varying(n)), V = normalize(positionWorld.sub(cameraPosition)), u = abs(dot(N, V)), rim = pow(float(1).sub(u), 3.4), N2 = V.mul(dot(N, V).mul(2)).sub(N),   /* N2: the inner side of the far wall, where the light stands a second time, upside down */ film = cos(vec3(0, .33, .67).add(u.mul(2.1)).add(N.y.mul(.55)).add(varying(O.x)).mul(6.283)).mul(.5).add(.5), sky = skyNow(reflect(V, N)), glint = (m, k) => pow(max(dot(reflect(V, m), sunU), 0), k), sun = glint(N, 260).mul(14).add(glint(N2, 120).mul(5));
+  m.colorNode = sky.mul(mix(vec3(1), film.mul(1.9), .72)).add(sunC.mul(sun)); m.opacityNode = clamp(rim.mul(1.1).add(.012).add(sun), 0, 1).mul(seen(positionWorld, .8)); const mesh = new THREE.Mesh(g, m); mesh.name = 'soap bubbles'; mesh.frustumCulled = false; mesh.userData = {noAO: true}; mesh.renderOrder = 5; return mesh;
+}
+/** the flower from the gate, stuck beside the right grip of the handlebar: a white daisy on its stem. It goes where the handlebar goes, down onto the track at the end as well */
+function gift() {
+  const K = new Kit(), GREEN = [.09, .19, .045], WHITE = [.88, .85, .78], ROSE = [.80, .66, .60], GOLD = [.82, .47, .06], C = [0, .165, -.012], {sin: S, cos: Q, PI} = Math, up = [0, .74, -.67], left = [1, 0, 0], ahead = [0, .67, .74], P = (a, r, h) => [0, 1, 2].map(k => C[k] + left[k] * Q(a) * r + ahead[k] * S(a) * r + up[k] * h);
+  for (let i = 0; i < 3; i++) { const a = i * 2.094, b = a + 2.094, r = .0045; K.quad([Q(a) * r, -.05, S(a) * r], [Q(b) * r, -.05, S(b) * r], [Q(b) * r, .165, S(b) * r - .012], [Q(a) * r, .165, S(a) * r - .012], GREEN, 2); }
+  K.quad([.004, .03, 0], [.05, .07, .012], [.066, .10, .004], [.012, .065, -.006], GREEN, 2); K.quad([-.004, .055, 0], [-.045, .085, .014], [-.056, .115, .006], [-.010, .085, -.004], GREEN, 2);
+  for (let i = 0; i < 11; i++) { const a = i / 11 * 2 * PI, w = .19 + .03 * rnd(i * 7), r = .056 + .008 * rnd(i * 5 + 2), h = .010 + .008 * rnd(i * 3 + 1); K.quad(P(a - w * .7, .014, .002), P(a + w * .7, .014, .002), P(a + w, r, h), P(a - w, r, h), ROSE, 2, WHITE); }
+  for (let i = 0; i < 6; i++) { const a = i / 6 * 2 * PI, b = a + PI / 3; K.quad(P(a, .017, .004), P(b, .017, .004), P(b, .006, .013), P(a, .006, .013), GOLD, 2, [.95, .62, .12]); } K.quad(P(0, .0062, .013), P(PI / 2, .0062, .013), P(PI, .0062, .013), P(PI * 1.5, .0062, .013), [.95, .62, .12], 2);
+  const m = kitMesh(K.pack(), {name: 'the flower on the handlebar', mat: movingM, shadow: false, noAO: true}); m.userData.off = m.userData.moves = true; m.frustumCulled = false; m.userData.own = m.matrix.clone(); return m;
+}
+const AT = new THREE.Matrix4().makeRotationZ(.30).setPosition(-.215, 1.045, .262);   // (the rider's left is +x)
+export function makeLightshow(world) {
+  const g = world.meadow, S = world.stage ?? {x: 3155, z: -845, wide: 14, deep: 11}, y = S.y ?? g.ground(3155, -853) + 1.3, scr = S.screen ?? {x: S.x, y: y + 3.7, z: S.z + (S.deep ?? 11) / 2 - .5, w: 9, h: 4.6}, lamps = S.lamps ?? Array.from({length: 8}, (_, k) => [S.x - 5.6 + k * 1.6, y + 5.1, S.z - (S.deep ?? 11) / 2 - .2]);
+  const show = new THREE.Mesh(new THREE.PlaneGeometry(scr.w, scr.h), oil(scr.w, scr.h)); show.name = 'oil light show'; show.position.set(scr.x, scr.y, scr.z - .02); show.rotation.y = Math.PI; show.userData = {noAO: true}; const rays = beams(lamps, [S.x, y + 1.2, S.z - (S.deep ?? 11) / 2 + 2.5]), from = world.concert?.bubbles ?? [[3161.6, g.ground(3161.6, -924) + 1.45, -924], [3141, g.ground(3141, -900) + 1.45, -900]], soap = bubbles(from), bloom = gift(), all = [show, rays, soap]; for (const m of all) { m.userData.off = true; scene.add(m); }
+  let swell = .5; return {update(dt, told) { const B = told.body, holds = !!world.concert?.flower && !!B?.board?.bar && told.place === 'east'; bloom.userData.off = !holds; if (holds) { bloom.matrix.multiplyMatrices(B.group.matrix, B.board.bar).multiply(AT).multiply(bloom.userData.own); bloom.matrixWorldNeedsUpdate = true; } const c = world.camera?.position ?? told.camera?.position, near = !!c && Math.hypot(c.x - S.x, c.z - S.z) < FAR; for (const m of all) m.userData.off = !near; if (!near) return; const b = told.stageBeat ?? world.spots?.get?.('concert')?.beat, want = b > -8 ? .35 + .65 * Math.exp(-3.2 * ((b % 1) + 1) % 1) : .5 + .25 * Math.sin((told.t ?? 0) * .7); swell += (want - swell) * Math.min(1, dt * 7); beatU.value = swell; }, meshes: all};
+}

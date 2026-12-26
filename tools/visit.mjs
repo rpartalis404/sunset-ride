@@ -1,0 +1,20 @@
+// VISITS THE GAME LIKE A NEW PLAYER, at any address or from a finished build:  node tools/visit.mjs https://sunsetride.online   or   node tools/visit.mjs dist   [--out shots/visit] [--size 1440x810] [--dpr 1]
+// An empty browser, nothing kept from before. The clock runs until the first picture stands and until the start screen lives. Then every ride is ridden for a few seconds, each from a new start of the page, with a jump. What is missing, what goes wrong and how much was loaded is written down, the pictures go on one sheet.
+import {withPage, ROOT} from './browser.mjs';
+import {serve} from './serve.mjs';
+import {sheet} from './sheet.mjs';
+import {resolve} from 'node:path';
+const a = process.argv.slice(2), opt = (n, d) => { const i = a.indexOf('--' + n); return i < 0 ? d : a.splice(i, 2)[1]; }, out = opt('out', 'shots/visit'), [width, height] = opt('size', '1440x810').split('x').map(Number), dpr = +opt('dpr', 1); if (!a[0]) { console.log('Which address? node tools/visit.mjs https://...'); process.exit(1); }
+const own = /^https?:/.test(a[0]) ? null : await serve(resolve(ROOT, a[0])), url = own?.url ?? a[0];
+await withPage({width, height, dpr, log: false}, async page => {
+  const net = await page.context().newCDPSession(page), miss = new Set(), pics = [], wait = ms => page.waitForTimeout(ms); let bytes = 0; await net.send('Network.enable'); net.on('Network.loadingFinished', e => { bytes += e.encodedDataLength; });
+  page.on('response', r => { if (r.status() >= 400) miss.add(r.status() + ' ' + r.url()); }); page.on('requestfailed', r => { if (!/ERR_ABORTED/.test(r.failure()?.errorText ?? '')) miss.add((r.failure()?.errorText ?? 'failed') + ' ' + r.url()); });
+  for (const [k, name] of ['skate', 'surf', 'bike'].entries()) {
+    const t0 = Date.now(), b0 = bytes; await page.goto(url, {waitUntil: 'commit', timeout: 60000}); await page.waitForFunction(() => window.__game?.ready === true || document.querySelector('#sorry'), null, {timeout: 120000, polling: 100}); const lives = (Date.now() - t0) / 1000, first = await page.evaluate(() => performance.getEntriesByType('paint').find(p => p.name === 'first-contentful-paint')?.startTime ?? 0), loaded = bytes - b0;
+    if (!k) { await wait(1200); pics.push({label: 'the start screen', jpg: await page.screenshot({type: 'jpeg', quality: 88})}); } for (let i = 0; i < k; i++) { await page.keyboard.press('ArrowRight'); await wait(300); }
+    await page.keyboard.press('Space'); await wait(900); await page.keyboard.press('Space'); await wait(2500); await page.keyboard.down('ArrowUp'); await wait(3000); await page.keyboard.down('Space'); await wait(450); await page.keyboard.up('Space'); await wait(300); pics.push({label: name, jpg: await page.screenshot({type: 'jpeg', quality: 88})});
+    const at = await page.evaluate(async () => { const T = [], g = window.__game; await new Promise(ok => { const f = t => { T.push(t); T.length < 182 ? requestAnimationFrame(f) : ok(); }; requestAnimationFrame(f); }); const d = T.slice(1).map((t, i) => t - T[i]).sort((x, y) => x - y), r = g.report?.() ?? {}; return {pictures: Math.round(1000 / (d.reduce((x, y) => x + y) / d.length)), slow: Math.round(d[Math.floor(d.length * .99)]), sound: g.sound?.state ?? '?', place: r.place ?? r.course ?? r.ride, s: r.s, v: r.v}; }); await page.keyboard.up('ArrowUp');
+    console.log(`${name.padEnd(5)}  first picture after ${(first / 1000).toFixed(1)} s, start screen lives after ${lives.toFixed(1)} s, ${(loaded / 1e6).toFixed(1)} MB until then${k ? ' (second visit)' : ''}; riding: ${at.pictures} pictures a second (99 in 100 within ${at.slow} ms), sound: ${at.sound}, ${Math.round(at.s ?? 0)} m on the way`);
+  }
+  await sheet(page, pics, `${resolve(ROOT, out)}.jpg`, {cols: 2, width: 800}); console.log(`${(bytes / 1e6).toFixed(1)} MB in all.`, miss.size ? 'MISSING:\n  ' + [...miss].slice(0, 12).join('\n  ') : 'Nothing is missing.', page.errors.length ? 'WRONG:\n  ' + page.errors.slice(0, 6).join('\n  ') : 'No error in the page.'); process.exitCode = miss.size || page.errors.length ? 1 : 0;
+}); own?.close();

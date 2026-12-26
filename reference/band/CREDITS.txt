@@ -1,0 +1,12 @@
+The band in this game
+
+Six original tunes, written for this game, played by a program on recordings of real instruments. Only the organ, the spring reverb, the amplifiers, the tape and the rooms are made by code.
+
+The recordings were given to everyone under Creative Commons Zero (CC0 1.0, no rights reserved: https://creativecommons.org/publicdomain/zero/1.0/). No credit is required. With thanks anyway:
+
+Drums, shaker, tambourine   Virtuosity Drums, by Versilian Studios and Karoryfer Samples, played by Austin McMahon, recorded at Virtuosity Musical Instruments, Boston
+Bass                        Pastabass, by Karoryfer Samples (a Squier Bass VI)
+Guitars                     Emilyguitar, by Karoryfer Samples
+                            Black and Green Guitars, by Karoryfer Samples (the green one, a Gretsch Anniversary, recorded by Brian Wood)
+
+All of them from https://github.com/sfzinstruments

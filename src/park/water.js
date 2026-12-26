@@ -1,0 +1,72 @@
+// STILL WATER in the park: a mirror that knows where the trees stand. Around every lake lies a small picture of heights (bank, tree tops, how dense); the shader follows the mirrored line of
+// sight through it, so each tree is reflected at its own place, with the sky between the trunks and the sun only where it really shines through. Things (bridge, doorway, birds) are laid on top by stuff.js.
+import * as THREE from 'three/webgpu';
+import {Fn, If, Loop, vec2, vec3, float, attribute, varying, texture, uniform, abs, max, min, mix, dot, length, normalize, pow, exp, sin, clamp, smoothstep, step, reflect, positionWorld, cameraPosition} from 'three/tsl';
+import {noi} from '../shared/noise.js';
+import {tU, clamp01} from '../shared/base.js';
+import {scene, sunU, sunC, dayC, glintC, skyNow, fogLight, fogU, fogMix, depthN, airU} from '../shared/sky.js';
+import {coverT, COVER} from '../shared/canopy.js';
+import {SHAPES} from '../world/plants.js';
+import {bodyC, glance} from './stuff.js';
+const SIZE = 512, HIGH = 24, TOP = 48, WIDE = 64;   // the picture; meters of bank and of tree that 255 stands for; how far around a lake it reaches
+export const rings = [0, 1, 2, 3, 4, 5].map(() => uniform(new THREE.Vector4(0, 0, -99, 0)));   // rings on the water: x, z, when, how strong
+let nextRing = 0; export const ring = (x, z, t, strong = 1) => { rings[nextRing].value.set(x, z, t, strong); nextRing = (nextRing + 1) % rings.length; };
+
+/** lakes from lakes.js, land = the park's ground, trees = woods.trees */
+export function makeWater(lakes, land, trees) {
+  const data = new Uint8Array(SIZE * SIZE * 4), half = SIZE / 2, tiles = new Map();
+  lakes.all.slice(0, 4).forEach((l, n) => { const u0 = n % 2 * half, v0 = (n >> 1) * half, X0 = l.x0 - WIDE, Z0 = l.z0 - WIDE, W = l.w * 2 + 2 * WIDE, H = l.h * 2 + 2 * WIDE, dx = W / half, dz = H / half; tiles.set(l, {a: .5 / W, b: u0 / SIZE - X0 * .5 / W, c: .5 / H, d: v0 / SIZE - Z0 * .5 / H, u: u0 / SIZE, v: v0 / SIZE});
+    const g = new Float32Array(half * half), top = new Float32Array(half * half), thick = new Float32Array(half * half);
+    for (let j = 0; j < half; j++) for (let i = 0; i < half; i++) { const x = X0 + (i + .5) * dx, z = Z0 + (j + .5) * dz, d = l.at(x, z); g[j * half + i] = d > .5 ? 0 : Math.max(.12, land.raw(x, z) - l.y); }
+    for (let t = 0; t < trees.count; t++) { const q = trees.kind[t], s = trees.size[t]; if (!s || trees.x[t] < X0 || trees.z[t] < Z0 || trees.x[t] > X0 + W || trees.z[t] > Z0 + H) continue; const S = SHAPES[q], r = S.R * s * (q > 8 ? 1 : 1.02), hi = S.H * s, y0 = trees.y[t] - l.y, ci = (trees.x[t] - X0) / dx - .5, cj = (trees.z[t] - Z0) / dz - .5;
+      for (let j = Math.max(0, Math.ceil(cj - r / dz)); j <= Math.min(half - 1, cj + r / dz); j++) for (let i = Math.max(0, Math.ceil(ci - r / dx)); i <= Math.min(half - 1, ci + r / dx); i++) { const e = Math.hypot((i - ci) * dx, (j - cj) * dz) / r; if (e >= 1) continue; const k = j * half + i, y = y0 + hi * (1 - .42 * e * e); if (q > 8) { if (hi * (1 - e * e) + y0 > g[k]) g[k] = Math.max(g[k], y0 + hi * .8 * (1 - e * e)); continue; } if (y > top[k]) top[k] = y; thick[k] = Math.max(thick[k], (q > 5 ? .62 : .92) * Math.sqrt(1 - e * e)); } }
+    // how far it is to the next bank or crown: the line of sight jumps over the open water and looks closely where something stands
+    const F = new Float32Array(half * half), dg = Math.hypot(dx, dz); for (let k = 0; k < half * half; k++) F[k] = g[k] > .4 || thick[k] > .12 ? 0 : 99; for (let j = 0; j < half; j++) for (let i = 0; i < half; i++) { const k = j * half + i; if (i) F[k] = Math.min(F[k], F[k - 1] + dx); if (j) { F[k] = Math.min(F[k], F[k - half] + dz); if (i) F[k] = Math.min(F[k], F[k - half - 1] + dg); if (i < half - 1) F[k] = Math.min(F[k], F[k - half + 1] + dg); } } for (let j = half - 1; j >= 0; j--) for (let i = half - 1; i >= 0; i--) { const k = j * half + i; if (i < half - 1) F[k] = Math.min(F[k], F[k + 1] + dx); if (j < half - 1) { F[k] = Math.min(F[k], F[k + half] + dz); if (i < half - 1) F[k] = Math.min(F[k], F[k + half + 1] + dg); if (i) F[k] = Math.min(F[k], F[k + half - 1] + dg); } }
+    for (let k = 0; k < half * half; k++) { const o = ((v0 + (k / half | 0)) * SIZE + u0 + k % half) * 4; data[o] = 255 * clamp01(g[k] / HIGH); data[o + 1] = 255 * clamp01(top[k] / TOP); data[o + 2] = 255 * thick[k]; data[o + 3] = 255 * clamp01(F[k] / 64); } });
+  const T = new THREE.DataTexture(data, SIZE, SIZE); T.magFilter = T.minFilter = THREE.LinearFilter; T.needsUpdate = true;
+
+  const m = new THREE.MeshBasicNodeMaterial({transparent: true}), p = positionWorld, E = p.sub(cameraPosition), V = normalize(E), tl = varying(attribute('tile', 'vec4')), cr = varying(attribute('corner', 'vec3')), deep = varying(attribute('deep', 'float'));
+  // long lazy swell, fine ripples, and cat's paws where the wind touches the water
+  const paw = smoothstep(.42, .66, noi(p.xz.mul(.0135).add(vec2(tU.mul(-.0042), tU.mul(.0011)))).r), w1 = noi(p.xz.mul(vec2(.047, .061)).add(vec2(tU.mul(.0065), tU.mul(.0085)))).rg.sub(.5), w2 = noi(p.xz.mul(vec2(.21, .27)).sub(vec2(tU.mul(.017), tU.mul(.006)))).rg.sub(.5), amp = paw.mul(1.5).add(.5);
+  m.colorNode = Fn(() => {
+    const slope = vec2(w1.x.mul(.030).add(w2.x.mul(.040)).add(w2.y.mul(.030)), w1.y.mul(.030).add(w2.y.mul(.034)).sub(w2.x.mul(.024))).mul(amp).toVar();
+    for (const R of rings) If(R.w.greaterThan(0), () => { const o = p.xz.sub(R.xy), d = length(o).max(.05), age = tU.sub(R.z), at = d.sub(age.mul(.95)), w = sin(at.mul(8)).mul(exp(at.mul(at).mul(-1.6))).mul(exp(age.mul(-.55))).mul(step(0, age)).mul(R.w).mul(smoothstep(0, .4, d)); slope.addAssign(o.div(d).mul(w).mul(.16)); });
+    const N = normalize(vec3(slope.x, 1, slope.y)), r0 = reflect(V, N), r = normalize(vec3(r0.x, max(abs(r0.y), .006), r0.z)).toVar(), flat = normalize(r.xz).toVar(), sky = skyNow(r).toVar(), sunXZ = normalize(sunU.xz), toS = dot(flat, sunXZ).toVar();
+    // through the picture of heights, front to back
+    const leaf = noi(vec2(flat.x.mul(5.3).add(flat.y.mul(3.1)).add(p.x.mul(.013)), r.y.mul(4.7).add(p.z.mul(.011)))).toVar(), bars = noi(vec2(flat.x.mul(2.9).sub(flat.y.mul(2.3)).add(p.x.mul(.021)).add(p.z.mul(.017)), .37)).g.toVar(), seen = float(1).toVar(), sum = vec3(0).toVar(), high = float(0).toVar(), far = float(0).toVar();
+    const lit = dayC.mul(.80).add(sunC.mul(1.35).mul(pow(toS.mul(-.5).add(.5), 1.5))).toVar(), glow = vec3(.60, .40, .10).mul(sunC.r).mul(pow(max(toS, 0), 4)).mul(.17).toVar(), air = mix(dayC.mul(vec3(.215, .208, .232)), sky, pow(max(toS, 0), 3).mul(.6).add(.10)).toVar(), dark = mix(vec3(.022, .030, .014), vec3(.075, .088, .036), leaf.r).toVar(), bankC = mix(vec3(.040, .038, .018), vec3(.115, .105, .048), leaf.g).toVar();
+    If(cr.z.greaterThan(.5), () => { const t = float(.7).toVar(); Loop(18, () => { const q = p.xz.add(r.xz.mul(t)), uv = vec2(clamp(q.x.mul(tl.x).add(tl.y), cr.x.add(.002), cr.x.add(.498)), clamp(q.y.mul(tl.z).add(tl.w), cr.y.add(.002), cr.y.add(.498))), h = texture(T, uv).level(0).toVar(), g = h.r.mul(HIGH), top = h.g.mul(TOP).toVar(), y = r.y.mul(t).toVar(), rag = leaf.g.sub(.5).mul(5).add(leaf.r.sub(.5).mul(5));
+      const bank = smoothstep(g.add(.12), g.sub(.10), y).mul(step(.004, h.r)), crown = h.b.mul(smoothstep(top.add(rag).add(.4), top.add(rag).sub(1.8), y)).mul(smoothstep(top.mul(.30), top.mul(.50), y.add(rag.mul(.6)))).mul(smoothstep(.30, .52, leaf.g.add(h.b.mul(.35)))), trunk = smoothstep(.30, .75, h.b).mul(step(y, top.mul(.55))).mul(smoothstep(.55, .63, bars)).mul(.85), a = max(bank, clamp(crown.add(trunk), 0, 1)).mul(seen).toVar();
+      const mist = float(1).sub(exp(airU.mul(t).negate())), c = mix(mix(dark.mul(lit).add(glow), bankC.mul(lit), bank), air, mist); sum.addAssign(c.mul(a)); seen.subAssign(a); far.addAssign(a.mul(t)); high.assign(max(high, h.b.mul(1.25).min(1).mul(top).div(t))); t.addAssign(max(h.a.mul(64 * .92), t.mul(.055).add(1.5))); }); });
+    // in fog the far shore fades in the mirror as it does in the air
+    If(fogU.greaterThan(0), () => { const hit = far.div(max(float(1).sub(seen), .01)), veil = exp(depthN(r, max(hit, 1)).negate()); sum.assign(mix(sky.mul(float(1).sub(seen)), sum, veil)); });
+    const mirror = sum.add(sky.mul(seen)), k = glance(V.y.negate()).toVar(), shallow = smoothstep(2.6, .2, deep), body = mix(bodyC, dayC.mul(vec3(.085, .066, .040)), shallow.mul(.75));
+    const c = mix(body, mirror, k).toVar();
+    // the sun on the water: one narrow road, broken by the ripples, only where no tree stands before it
+    const across = V.z.mul(sunXZ.x).sub(V.x.mul(sunXZ.y)).div(.050), road = exp(across.mul(across).negate()).mul(smoothstep(0, .05, dot(V.xz, sunXZ))), dash = smoothstep(.50, .70, noi(vec2(p.x.mul(.11), p.z.mul(.46)).add(vec2(tU.mul(.018), 0))).g.add(w1.x.mul(.5))), open = smoothstep(-.10, .06, sunU.y.div(length(sunU.xz)).sub(high.mul(.85)));
+    c.addAssign(glintC.mul(road).mul(dash.mul(1.7).add(.10)).mul(open.mul(.85).add(.15)).mul(k).mul(float(1).sub(fogMix.mul(.9)))); return c; })();
+  m.opacityNode = smoothstep(-.7, .55, deep.add(w2.x.mul(.8)));
+  const made = lakes.all.map(l => { const S = 3, P = [], A = [], B = [], D = [], I = [], id = new Map(), t = tiles.get(l), v = (i, j) => { const key = j * 4096 + i; let k = id.get(key); if (k === undefined) { k = P.length / 3; id.set(key, k); const x = l.x0 + i * S, z = l.z0 + j * S; P.push(x, l.y, z); D.push(l.at(x, z)); A.push(...(t ? [t.a, t.b, t.c, t.d] : [0, 0, 0, 0])); B.push(...(t ? [t.u, t.v, 1] : [0, 0, 0])); } return k; };
+    for (let j = 0; j < l.h * 2 / S; j++) for (let i = 0; i < l.w * 2 / S; i++) { let most = -99; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1], [.5, .5]]) most = Math.max(most, l.at(l.x0 + (i + a) * S, l.z0 + (j + b) * S)); if (most < -1) continue; const a = v(i, j), b = v(i + 1, j), c = v(i, j + 1), d = v(i + 1, j + 1); I.push(a, c, b, b, c, d); }
+    const g = new THREE.BufferGeometry(), f = (n, a, s) => g.setAttribute(n, new THREE.BufferAttribute(Float32Array.from(a), s)); f('position', P, 3); f('tile', A, 4); f('corner', B, 3); f('deep', D, 1); g.setIndex(new THREE.BufferAttribute(Uint16Array.from(I), 1)); const M = new THREE.Mesh(g, m); M.name = l.name; M.renderOrder = 1; M.userData = {noAO: true, max: 520}; M.castShadow = M.receiveShadow = false; M.matrixAutoUpdate = false; scene.add(M); return M; });
+  return {meshes: made, material: m, T};
+}
+
+/** the drawn ground gives way: a bed under every lake, and room where the park's own things need it. dig = [(x, z, y, s, d) => new height]; ends = [[from, to], ...] where the road stops at walls and has no soft shoulders.
+ *  These sheets are made before the park and have not been drawn yet, so changing their numbers here costs nothing later */
+export function pressGround(lakes, {dig = [], rim = [], ends = [], ground = null, low = null} = {}) {   // low(x, z, y, far): deeper only for the eye, under something that covers it; rim: those of the digs that begin right beside the tread, so that the sheet of the trail must go down with them
+  const COLS = 23, tilt = (N, i, x, z) => { const X = ground(x + .7, z) - ground(x - .7, z), Z = ground(x, z + .7) - ground(x, z - .7), l = Math.hypot(X, 1.4, Z); N[i] = -X / l; N[i + 1] = 1.4 / l; N[i + 2] = -Z / l; }; let n = 0; scene.traverse(o => { if (!o.isMesh) return; const far = o.name === 'far land', rib = o.name === 'trail'; if (!far && !rib && o.name !== 'woods floor') return; const P = o.geometry.attributes.position.array, tr = o.geometry.attributes.tr?.array, N = o.geometry.attributes.normal.array; let some = false; if (rib && (P.length / 3) % COLS) throw new Error('the ribbon of the trail has other columns now');
+    for (let i = 0, k = 0; i < P.length; i += 3, k++) { const x = P[i], z = P[i + 2], y = P[i + 1]; if (x < -1720 || x > 1860 || z < -1480 || z > -560) continue; let h = y;
+      if (far) { const l = lakes.find(x, z); if (l && l.at(x, z) > 0) h = Math.min(y, l.y - 1.6); if (low) h = low(x, z, h, true); }
+      else { const s = tr[i], d = tr[i + 1], half = tr[i + 2]; if (rib) { const c = k % COLS, row = k - c, mid = tr[(row + 11) * 3], e = ends.find(q => mid > q[0] && mid < q[1]); if (e) { if (c < 2 || c > 20) { const j = (row + (c < 2 ? 2 : 20)) * 3; for (let q = 0; q < 3; q++) { P[i + q] = P[j + q]; N[i + q] = N[j + q]; tr[i + q] = tr[j + q]; } some = true; n++; } continue; } if (Math.abs(d) > half + .29) { for (const f of rim) h = f(x, z, h, s, d); if (h < y - .03 && ground) tilt(N, i, x, z); h = lakes.bed(x, z, h, false); } } else { for (const f of dig) h = f(x, z, h, s, d); h = lakes.bed(x, z, h); if (h < y - .05 && ground) { const X = ground(x + 1, z) - ground(x - 1, z), Z = ground(x, z + 1) - ground(x, z - 1), l = Math.hypot(X, 2, Z); N[i] = -X / l; N[i + 1] = 2 / l; N[i + 2] = -Z / l; } if (low) h = low(x, z, h, false); } }
+      if (h !== y) { P[i + 1] = h; some = true; n++; } } if (some) o.geometry.attributes.position.needsUpdate = true; });
+  return n; }
+/** no ferns and no grass on the water, nor where something is built. where(x, z) = 0 to 1, how wet or how covered */
+const cells = (box, f) => { const B = coverT.image.data, {x: X, z: Z, w, h, m} = COVER, i0 = Math.max(0, Math.floor((box[0] - X) / m)), i1 = Math.min(w - 1, Math.ceil((box[1] - X) / m)), j0 = Math.max(0, Math.floor((box[2] - Z) / m)), j1 = Math.min(h - 1, Math.ceil((box[3] - Z) / m)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) f(B, (j * w + i) * 4, X + (i + .5) * m, Z + (j + .5) * m); coverT.needsUpdate = true; };
+export const noPlants = (where, box) => cells(box, (B, k, x, z) => { const v = where(x, z); if (v) B[k + 3] = Math.max(B[k + 3], v * 255); });
+/** a shore: wet earth only in a narrow line along the water, the grass comes down to it. at(x, z) = meters into the water */
+export const shoreWet = (at, box) => cells(box, (B, k, x, z) => { const d = at(x, z); if (d > -9) B[k + 3] = d > .2 ? 255 : 255 * clamp01((d + 1.25) / 1.45) ** 1.6; });
+/** the ground lies in the dark: under a bridge, under a roof */
+export const darken = (where, box) => cells(box, (B, k, x, z) => { const v = where(x, z); if (v) B[k + 1] = Math.max(B[k + 1], v * 255); });
+/** where trees have been taken out for a house, the map of the treetops must know it too, or shafts of light and leaf shadows stay behind */
+export const openSky = (where, box) => cells(box, (B, k, x, z) => { const v = where(x, z); if (v) B[k] = Math.min(B[k], (1 - v) * 255); });
