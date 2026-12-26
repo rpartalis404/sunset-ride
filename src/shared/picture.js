@@ -57,7 +57,7 @@ export async function openPicture({parent = document.body, ratio = 1.5} = {}) {
   ease.open(r => { picture.ratio = Math.min(devicePixelRatio, r); renderer.setPixelRatio(picture.ratio); }, ratio);
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; await renderer.init(); renderer.info.autoReset = false;
   // every shader program that is built from here on is counted. After the title is alive this number may not rise
-  const device = renderer.backend.device; globalThis.__built = 0;
+  const device = renderer.backend.device; globalThis.__built = 0; device?.addEventListener?.('uncapturederror', e => globalThis.__trace?.('drawing', e.error?.message)); device?.lost?.then(i => globalThis.__trace?.('chip lost', i.reason + ' ' + i.message));
   for (const k of ['createRenderPipeline', 'createRenderPipelineAsync', 'createComputePipeline', 'createComputePipelineAsync', 'createShaderModule']) { const make = device[k].bind(device); device[k] = d => { globalThis.__built++; (globalThis.__builtNames ??= []).push(k + ' ' + (d.label ?? '')); return make(d); }; }
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, .12, 90000); camera.layers.enable(1);
   Object.assign(picture, {renderer, camera});

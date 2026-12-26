@@ -95,7 +95,7 @@ import {back, onSign} from './game/facts.js';
 
 // with ?manual (tests) the title stays away unless ?title asks for it; ?place=park goes straight to a ride
 const TESTS = Q.has('manual'), TITLE = Q.has('title') || !TESTS && !Q.has('place'), screen = new Screen();
-const clock = {}, mark = n => { clock[n] = Math.round(performance.now()); if (TITLE) screen.loading(n); }, breath = () => TITLE ? breathe() : null, streetJob = orderStreet(), seaJob = TITLE || Q.get('place') === 'sea' || Q.has('sea') ? orderSea() : null;
+const clock = {}, mark = n => { clock[n] = Math.round(performance.now()); globalThis.__trace?.(n); if (TITLE) screen.loading(n); }, breath = () => TITLE ? breathe() : null, streetJob = orderStreet(), seaJob = TITLE || Q.get('place') === 'sea' || Q.has('sea') ? orderSea() : null;
 if (!TITLE) { document.body.classList.remove('starting'); screen.name(false); screen.open(); }
 const [SEEN, T, L, FAR, HILL, PARK, WOOD, SHORE, UPPER, ROADS, EAST] = await Promise.all([load('./bake/seen.bin').catch(() => null), ...['street', 'lines', 'far', 'hill', 'park', 'woods', 'shore', 'upper', 'roads', 'east'].map(f => load(`./bake/${f}.bin`)), ...[600, 700, 800].map(w => document.fonts.load(w + ' 40px Overpass').catch(() => {}))]); mark('loaded');
 await openPicture(); mark('gpu'); await breath();
