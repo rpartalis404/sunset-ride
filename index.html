@@ -43,7 +43,9 @@ canvas { display: block; }
 #load .roll { display: block; } #load .roll b { display: block; height: 1.72em; font-weight: 700; } #load .sign::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 .055em #17171a, inset 0 0 0 .3em #f7f6f1; }
 #load .track { height: .62em; margin-top: .85em; border-radius: 1em; overflow: hidden; background: rgba(255, 250, 242, .30); box-shadow: 0 0 0 1px rgba(43, 18, 22, .10), 0 .1em .9em rgba(43, 18, 22, .22); }
 #load .track i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #fff6e6, #ffb066); transform: scaleX(0); transform-origin: 0 50%; animation: creep 4s cubic-bezier(.2, .7, .4, 1) forwards; } @keyframes creep { to { transform: scaleX(.055); } }
-#load .ends { display: flex; justify-content: space-between; margin: .7em 0 0; font-weight: 600; font-size: .98em; color: rgba(255, 250, 242, .88); text-shadow: 0 0 .5em rgba(43, 18, 22, .45); }
+#load .ends { display: flex; justify-content: space-between; margin: .7em 0 0; font-weight: 600; font-size: .98em; color: rgba(255, 250, 242, .94); text-shadow: 0 0 .5em rgba(43, 18, 22, .6); position: relative; z-index: 0; }
+#load .ends span { position: relative; }   /* behind the words it is a little darker, or the white line of the surf would strike them out */
+#load .ends span::before { content: ''; position: absolute; inset: -1.1em -1.8em; z-index: -1; background: radial-gradient(closest-side, rgba(58, 24, 44, .68), rgba(58, 24, 44, .44) 55%, rgba(58, 24, 44, 0)); }
 .sign { display: inline-block; box-sizing: border-box; background: #f7f6f1; color: #17171a; font-family: var(--road); font-weight: 700; font-size: calc(clamp(20px, 2.1vw, 34px) * var(--letters)); line-height: 1; letter-spacing: .015em; padding: .42em .7em .30em; border-radius: .16em; box-shadow: inset 0 0 0 .055em #17171a, inset 0 0 0 .02em #f7f6f1, 0 .1em .5em rgba(43, 18, 22, .35); min-width: 7.4em; text-align: center; }
 </style>
 </head>
