@@ -6,6 +6,8 @@ import {texture, uv, attribute, uniform, float, smoothstep, mix, positionWorld, 
 import {scene} from '../shared/sky.js';
 import {seeded, W} from '../shared/frame.js';
 import {noi} from '../shared/noise.js';
+import {LIGHT} from '../shared/device.js';
+import {once} from '../shared/lean.js';
 const PX = 200, ONE = 2.048, N = 9, LONG = ONE * N, HIGH = 2.56, M = 1.34, AVE = 102.95, R = 2.0, START = AVE + R, D = 9.95;      // drawn in units of M meters; the pattern repeats after nine curls
 const DAYS = [[0, 1], [0, 2], [0, 5], [-3.15, 8], [-3.15, 25]].map(([a, b]) => [a * ONE, b * ONE]);
 export const girlAt = day => { const x = (DAYS[day][1] + (day === 4 ? 2.0 : .4)) * M; return [START + x, D - .15, [START + x - .8, D + .1]]; };
@@ -39,9 +41,9 @@ function draw(g, w, h) {
   { const o = LONG + .14, L = (P, c, wide = .05, a = .95) => line(P.map(([x, y]) => [o + x, y]), c, wide, a); line([[o + .02, .62], [o + .30, .55], [o + .78, .64], [o + 1.14, .80]], C.sun, .075); L([[.34, .60], [.40, .80], [.30, .98]], C.ink, .075); L([[.74, .66], [.62, .86], [.46, .98]], C.ink, .075); L([[.34, .98], [.44, 1.34]], C.white, .15); L([[.42, 1.30], [.72, 1.22], [.96, 1.36]], C.white, .055); L([[.40, 1.30], [.14, 1.24], [-.02, 1.40]], C.white, .055); dot(o + .50, 1.54, .10, '#c98d68'); L(curve(t => { const a = 3.3 - t * 3.5; return [.50 + Math.cos(a) * .10, 1.575 + Math.sin(a) * .10]; }, 12), '#ee5328', .075); L([[.42, 1.60], [.58, 1.61]], '#ee5328', .08); dot(o + .50, 1.70, .035, '#ee5328'); for (let k = 0; k < 12; k++) dot(o + .02 + wob(.2), .66 + k * .06 * r(), .016 + .012 * r(), C.white); }
 }
 export function chalkWave(land) {
-  const w = 4096, h = PX * HIGH, cv = document.createElement('canvas'); cv.width = w; cv.height = h; draw(cv.getContext('2d'), w, h);
-  { const g = cv.getContext('2d'), I = g.getImageData(0, 0, w, h), p = I.data; g.clearRect(0, 0, w, h); for (let i = 0; i < p.length; i += 4) if (!p[i + 3]) { p[i] = 178; p[i + 1] = 190; p[i + 2] = 196; } g.putImageData(I, 0, 0); }
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.premultiplyAlpha = false;
+  const w = 4096, h = PX * HIGH, cv = document.createElement('canvas'), half = LIGHT ? .5 : 1; cv.width = w * half; cv.height = h * half; { const g = cv.getContext('2d'); g.scale(half, half); draw(g, w, h); g.setTransform(1, 0, 0, 1, 0, 0); }
+  { const g = cv.getContext('2d'), I = g.getImageData(0, 0, cv.width, cv.height), p = I.data; g.clearRect(0, 0, w, h); for (let i = 0; i < p.length; i += 4) if (!p[i + 3]) { p[i] = 178; p[i + 1] = 190; p[i + 2] = 196; } g.putImageData(I, 0, 0); }
+  const t = once(new THREE.CanvasTexture(cv)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.premultiplyAlpha = false;
   // the path: down 34th Avenue's sidewalk, around the corner, along Kirkham. x = 0 where Kirkham's part begins
   const arc = R * Math.PI / 2, at = x => x >= 0 ? [START + x, D, 0, 1] : x > -arc ? (q => [START - Math.sin(q) * R, D + R - Math.cos(q) * R, Math.sin(q), Math.cos(q)])(-x / R) : [AVE, D + R + (-x - arc), 1, 0];
   const p = [], q = [], u = [], ix = [], FINE = 96, ROWS = 12, cell = LONG / FINE, x0 = Math.ceil(DAYS[4][0] / cell) * cell, put = (x, y, U) => { const [a, d, na, nd] = at(x * M), k = (y * HIGH - HIGH / 2) * M, len = Math.hypot(na, nd) || 1, A = a + na / len * k, B = d + nd / len * k; p.push(...W(A, B, land.ground(A, B) + .014)); q.push(x, y); u.push(U, y); };

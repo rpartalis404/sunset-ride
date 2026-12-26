@@ -11,10 +11,11 @@ import {noi} from '../shared/noise.js';
 import {CORNERS, JN, triangles} from './body.js';
 import {lit, listed, send} from './lights.js';
 import {LIGHT} from '../shared/device.js';
+import {once} from '../shared/lean.js';
 export const COLS = JN * 3 + 2, QUADS = 96;   // QUADS: the things are cut into helpings of 96 four-cornered pieces
 const WIDE = 1024;   // corners in one line of the picture of shapes
 
-const picture = (data, w, h) => { const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; };
+const picture = (data, w, h) => { const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType);  t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; };
 class Pool {
   constructor(name, index, corners, cap, material, far) {
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Int8Array(corners * 4), 4, true)); g.setIndex(new THREE.BufferAttribute(corners < 65536 ? Uint16Array.from(index) : Uint32Array.from(index), 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
@@ -27,7 +28,7 @@ class Pool {
 export class Living {
   constructor(shapes, rows, {near = 40, far = 60, things = 160, plain = 0, dark = 0} = {}, base = null) {
     const high = Math.ceil(shapes.n / WIDE), data = shapes.a.length === WIDE * 2 * high * 4 ? shapes.a : new Float32Array(WIDE * 2 * high * 4); if (data !== shapes.a) data.set(shapes.a.subarray(0, Math.min(shapes.n * 8, data.length)));
-    this.rows = rows; this.joints = new Float32Array(COLS * rows * 4); this.jointT = picture(this.joints, COLS, rows); if (base) { this.shapeT = base.shapeT; Object.assign(this.shapeT.image, {data, width: WIDE * 2, height: high}); this.shapeT.needsUpdate = true; } else this.shapeT = picture(data, WIDE * 2, high); this.warm = 90;   // the first pictures always draw one of each, so that every program is built before the ride
+    this.rows = rows; this.joints = new Float32Array(COLS * rows * 4); this.jointT = picture(this.joints, COLS, rows); if (base) { this.shapeT = base.shapeT; Object.assign(this.shapeT.image, {data, width: WIDE * 2, height: high}); this.shapeT.needsUpdate = true; } else this.shapeT = picture(data, WIDE * 2, high); if (LIGHT) { once(this.shapeT); const f = this.shapeT.onUpdate; this.shapeT.onUpdate = () => { f(); shapes.a = new Float32Array(0); }; } this.warm = 90;   // the first pictures always draw one of each, so that every program is built before the ride
     const mat = this.material = (LIGHT ? simple : cloth)(this.shapeT, this.jointT), quads = []; for (let i = 0; i < QUADS; i++) quads.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
     this.near = new Pool('people', triangles(false), CORNERS, near, mat); this.far = new Pool('people far', triangles(true), CORNERS, far, mat, true); this.things = new Pool('dogs, birds and things', quads, QUADS * 4, things, mat); this.pools = [this.near, this.far, this.things];
     if (plain) { this.plain = new Pool('people afar', triangles(2), CORNERS, plain, mat, true); this.dark = new Pool('people, only their shadows', triangles(2), CORNERS, dark, mat, true); for (const p of [this.near, this.far, this.plain]) p.mesh.castShadow = false; this.dark.mesh.layers.set(2); this.pools.push(this.plain, this.dark); }   // layer 2: only the sun sees it (shared/picture.js)

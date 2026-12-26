@@ -101,6 +101,7 @@ On a MacBook with an M1 and 16 GB, December 26, 2026, in Chrome. `npm run check`
 | Pictures a second | 60 on all three rides, 99 of 100 within 17 ms (short visits; whole rides are still to be measured) |
 | First visit | the menu after 0.3 seconds, everything else loads behind it. Full version: ready after 10 to 15 seconds. Light version: 4 to 5 in Chrome, 6 to 8 in Safari's engine, 14 in a Chrome whose script was slowed down four times to imitate a MacBook of 2015. About 10 MB, the music comes piece by piece |
 | Light version | 75 drawing programs instead of 605; 0.35 to 0.55 million triangles instead of up to 2.6; 60 pictures a second in Safari's engine on this Mac, about 50 in the slowed-down Chrome |
+| Room on a phone | the light version needs 570 to 720 MB while riding in Safari's engine on this Mac, a third less than at first |
 | Built while you ride | nothing: all 605 drawing programs are ready behind the opening |
 | Answer to a key | the body moves 1 or 2 pictures later |
 | Rules of the rides | skate 33 of 33, bike 43, 18 and 16, surf 32 |
@@ -123,6 +124,6 @@ On a MacBook with an M1 and 16 GB, December 26, 2026, in Chrome. `npm run check`
 - **Park:** in deep shade one sees the crests of the trail late. Leaves right in front of the camera are large and simple. One cannot look through the panes of the Conservatory. The people beyond the lake are the same every evening, and the far rows of the concert move in small steps.
 - **Sound:** on Hippie Hill the drum circle and the far concert overlap for about ten seconds in two tempos. The guitarist by the bandshell plays without a sound.
 - **Sharpness:** on a doubled (Retina) screen an M1 draws 1.1 to 1.25 times the window's pixels, not 1.5, because smooth comes first.
-- **Light version:** leaves close to the camera are few and large, driving cars have plain wheels, the park on Friday has no lanterns. The next ride opens the page anew, so the music begins again with the first touch. No bus ride back to the tower.
+- **Light version:** leaves close to the camera are few and large, driving cars have plain wheels, the park on Friday has no lanterns. The next ride opens the page anew, so the music begins again with the first touch. No bus ride back to the tower. Echoes are shorter and small sounds repeat sooner, because phones have little room.
 - **iPhone:** its side switch silences the game, too. Before iOS 18.4 the band cannot be heard at all.
-- **Tried only on one Mac:** in Chrome, in Safari's engine and in an iPhone simulator. Nobody has tried it on a real phone, on Windows, in Edge or Firefox, or with a real controller.
+- **Tried only on one Mac:** in Chrome, in Safari's engine and in an iPhone simulator. The first version did not start on a real iPhone 14 and a MacBook of 2015; the light version was made for them and is still to be tried there. Nobody has tried Windows, Edge, Firefox or a real controller.

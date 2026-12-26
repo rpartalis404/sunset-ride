@@ -2,7 +2,7 @@
 // Every corner also knows how far it lies along its board and across it (meters), so that grain, planks and shingles run with the piece and not with the world.
 // The material number is the park's own (src/park/stuff.js draws it), and its fraction says more:
 //   0 stone (.3 mossy, .6 wet)  1 marble  2 concrete  3 shingles (rows follow the height)  4 wood  5 painted (.5 worn paint on asphalt)  6 glazed tile (along = across the roof)  7 cloth, lets light through  8 metal  9 lamplight (.0 always, .1 to .3 later in the evening)
-import {Kit, frame} from '../shared/kit.js';
+import {Kit, frame, lite} from '../shared/kit.js';
 import {rnd, lerp, clamp01, ss, shade, blend} from '../shared/frame.js';
 import {LIGHT} from '../shared/device.js';
 const few = n => LIGHT && n > 4 ? Math.max(4, Math.round(n * .62)) : n;   // the light version: round things have fewer sides
@@ -45,7 +45,7 @@ export class Craft extends Kit {
     const P = V.map((v, i) => { let q = v; for (const n of N) { const t = q[0] * n[0] + q[1] * n[1] + q[2] * n[2]; if (t > n[3]) q = add(q, n, (n[3] - t) * .92); } const j = .96 + .08 * rnd(seed * 29 + i); let x = q[0] * R[0] * j, y = q[1] * R[1] * j, z = q[2] * R[2] * j; const y1 = y * ct - z * st, z1 = y * st + z * ct; return [o[0] + x * c + z1 * s, o[1] + y1, o[2] - x * s + z1 * c]; }), M = V.map(() => []), F = [];
     for (const t of T) { const n = crs(sub(P[t[1]], P[t[0]]), sub(P[t[2]], P[t[0]])), l = len(n) || 1; if (hide && dot(n, hide) / l > .45) continue; const u = n.map(q => q / l); F.push([t, u]); for (const q of t) M[q].push([n, u]); }
     const id = new Map(), k = this.p.length / 3; for (const [t, u] of F) for (const q of t) { const sum = [0, 0, 0]; let key = q; M[q].forEach(([a, b], j) => { if (dot(b, u) > crease) { key += (j + 1) * 211 ** 1.5 * (j + 3); for (let e = 0; e < 3; e++) sum[e] += a[e]; } }); if (!id.has(key)) { id.set(key, k + id.size); const n = nz(sum), g = shade(col, lerp(dark, 1.08, ss(-.8, .55, (P[q][1] - o[1]) / R[1])) * (.9 + .2 * rnd(seed * 7 + q))); this.p.push(...P[q]); this.n.push(...n); this.c.push(...g); this.m.push(mat); this.note(id.get(key), P[q][0] + P[q][2] * .7, P[q][1] - o[1]); } this.i.push(id.get(key)); } }
-  pack() { const k = super.pack(); if (!k) return k; for (let i = 0, n = this.p.length / 3; i < n; i++) { k.p[i * 4 + 3] = Math.round(Math.max(-1, Math.min(1, (this.al[i] ?? 0) / 64)) * 32767); k.n[i * 4 + 3] = Math.round(Math.max(-1, Math.min(1, (this.ac[i] ?? 0) / 4)) * 127); } return k; }
+  pack() { const k = super.pack(); if (!k) return k; for (let i = 0, n = k.n.length / 4; i < n; i++) { k.p[i * 4 + 3] = Math.round(Math.max(-1, Math.min(1, (this.al[i] ?? 0) / 64)) * 32767); k.n[i * 4 + 3] = Math.round(Math.max(-1, Math.min(1, (this.ac[i] ?? 0) / 4)) * 127); } if (lite.once) { this.al = []; this.ac = []; } return k; }
 }
 /** the light version has no fine parts: what a builder puts into K.d is made nowhere and costs nothing */
 class Nowhere extends Craft { get empty() { return true; } note() {} quad() { return 0; } flat() {} sheet() {} box() {} net() {} lathe() {} tube() {} beam() {} stone() {} blob() {} pack() { return null; } }

@@ -6,7 +6,7 @@ import {lerp, clamp01, shade, blend, rnd, W, D3, N3, hex} from './frame.js';
  *  - a root kit has two more lists, and quad() sorts by size: K keeps walls and roofs, which are seen from everywhere, K.b takes windows, doors and bays (to some 350 m), K.e casings, curtains and trims (to some 170 m)
  *  - bx, wall, post and blob draw fewer faces. Whoever has a lighter shape of its own asks for lite.on (street/fronts.js: windows, garage doors, tiles, shrubs)
  *  - corners are kept in typed arrays from the first one on. As plain lists of numbers they took four times the room, and that is what stopped the phones */
-export const lite={on:false};
+export const lite={on:false,once:false};   // once: on the light version's page a kit lets go of its lists when it has been packed (shared/paint.js switches it on)
 class Row{constructor(T,code){this.a=new T(192);this.length=0;this.code=code}
   room(n){const need=this.length+n;if(need>this.a.length){const b=new this.a.constructor(Math.max(need,Math.round(this.a.length*1.6)));b.set(this.a.subarray(0,this.length));this.a=b}return this.a}
   push(...v){const a=this.room(v.length),f=this.code;for(let i=0;i<v.length;i++)a[this.length++]=f?f(v[i]):v[i]}}
@@ -40,7 +40,7 @@ export class Kit{constructor(root){if(lite.on){this.p=new Row(Float32Array);this
   /** typed arrays, 16 bytes a corner: places as shorts inside a box, colors as roots so that dark ones keep their steps. mat * 28 rides with the color */
   pack(){if(lite.on)return this.tight();const n=this.p.length/3;if(!n)return null;const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(let i=0;i<n*3;i++){const v=this.p[i],k=i%3;if(v<lo[k])lo[k]=v;if(v>hi[k])hi[k]=v}const mid=lo.map((v,k)=>(v+hi[k])/2),s=Math.max(...lo.map((v,k)=>(hi[k]-v)/2),.01)*1.0001,p=new Int16Array(n*4),N=new Int8Array(n*4),c=new Uint8Array(n*4);
     for(let i=0;i<n;i++){for(let k=0;k<3;k++){p[i*4+k]=Math.round((this.p[i*3+k]-mid[k])/s*32767);N[i*4+k]=Math.round(Math.max(-1,Math.min(1,this.n[i*3+k]))*127);c[i*4+k]=Math.round(Math.sqrt(Math.max(0,Math.min(2,this.c[i*3+k]))/2)*255)}c[i*4+3]=Math.min(255,Math.round(this.m[i]*28))}
-    return{p,n:N,c,i:n<65536?Uint16Array.from(this.i):Uint32Array.from(this.i),mid,s}}
+    const i=n<65536?Uint16Array.from(this.i):Uint32Array.from(this.i);if(lite.once){this.p=[];this.n=[];this.c=[];this.m=[];this.i=[]}return{p,n:N,c,i,mid,s}}
   // the same from the light version's rows. r: how far the farthest corner is, a tighter ball than the box gives. The rows are let go, a kit is packed once
   tight(){const n=this.m.length;if(!n)return null;const P=this.p.a,A=this.n.a,B=this.c.a,M=this.m.a,lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(let i=0;i<n*3;i++){const v=P[i],k=i%3;if(v<lo[k])lo[k]=v;if(v>hi[k])hi[k]=v}const mid=lo.map((v,k)=>(v+hi[k])/2),s=Math.max(...lo.map((v,k)=>(hi[k]-v)/2),.01)*1.0001,p=new Int16Array(n*4),N=new Int8Array(n*4),c=new Uint8Array(n*4);let r=0;
     for(let i=0;i<n;i++){let e=0;for(let k=0;k<3;k++){const v=P[i*3+k]-mid[k];e+=v*v;p[i*4+k]=Math.round(v/s*32767);N[i*4+k]=A[i*3+k];c[i*4+k]=B[i*3+k]}c[i*4+3]=M[i];if(e>r)r=e}

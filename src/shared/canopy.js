@@ -5,6 +5,7 @@ import {uniform, texture, vec2, float, dot, sin, mix, clamp, smoothstep} from 't
 import {rnd, clamp01, tU} from './base.js';
 import {KEY, sunU} from './sky.js';
 import {LIGHT} from './device.js';
+import {once} from './lean.js';
 /* ---- the map: r canopy, g dark foot of trunks, b share of eucalyptus, a still water near by. 1.5 m a point ---- */
 const FINE = LIGHT ? 2 : 1;   // the light version: 3 m a point, a quarter of the memory
 export const COVER = {x: -1720, z: -1722, w: 3584 / FINE, h: 1448 / FINE, m: 1.5 * FINE};   // from the ocean to Stanyan Street, from Fulton Street to Kirkham
@@ -26,7 +27,7 @@ export function growCover(trees, shapes, ponds = []) {
 /* ---- the holes: 40 x 20 m of leaves with soft gaps, repeated ---- */
 export const GAP = [40, 20], HOLES = []; const W = 512, H = 256, px = W / GAP[0]; for (let i = 0; i < 104; i++) HOLES.push([rnd(i * 4 + 501) * W, rnd(i * 4 + 502) * H, (.40 + 1.35 * rnd(i * 4 + 503) ** 1.6) * px, (.34 + .85 * rnd(i * 4 + 504)) * px]);
 export const canvas = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', {willReadFrequently: true}); g.fillStyle = '#000'; g.fillRect(0, 0, w, h); draw(g); return g.getImageData(0, 0, w, h).data; };
-export const tileT = (d, w, h) => { const t = new THREE.DataTexture(d, w, h); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t; };
+export const tileT = (d, w, h) => { const t = once(new THREE.DataTexture(d, w, h)); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t; };
 export const gapT = (() => { const d = canvas(W, H, g => { g.globalCompositeOperation = 'lighter'; const wrap = (x, y, r, f) => { for (const a of [-W, 0, W]) for (const b of [-H, 0, H]) if (x + a > -r && x + a < W + r && y + b > -r && y + b < H + r) { g.save(); g.translate(x + a, y + b); f(); g.restore(); } };
   for (const [x, y, a, b] of HOLES) wrap(x, y, Math.max(a, b) * 1.5, () => { g.scale(a, b); const q = g.createRadialGradient(0, 0, 0, 0, 0, 1.25); q.addColorStop(0, '#fff'); q.addColorStop(.62, '#fff'); q.addColorStop(1, '#000'); g.fillStyle = q; g.beginPath(); g.arc(0, 0, 1.25, 0, 6.3); g.fill(); });
   g.globalCompositeOperation = 'source-over'; for (let i = 0; i < 900; i++) { const x = rnd(i * 5 + 901) * W, y = rnd(i * 5 + 902) * H, r = (.05 + .16 * rnd(i * 5 + 903)) * px; wrap(x, y, r * 4, () => { g.rotate(rnd(i * 5 + 904) * 6.3); g.fillStyle = 'rgba(0,0,0,.62)'; g.beginPath(); g.ellipse(0, 0, r * 2.2, r * .8, 0, 0, 6.3); g.fill(); }); } }); return tileT(new Uint8Array(d.buffer), W, H); })();

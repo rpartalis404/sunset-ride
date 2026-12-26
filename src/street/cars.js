@@ -17,6 +17,7 @@ import {stalls} from '../shore/highway.js';
 import {carShapes, drawLines, LINES, SHEET, SIZE, TAG} from './carbody.js';
 import {CAR_LINE} from '../rules/cartop.js';
 import {LIGHT} from '../shared/device.js';
+import {once} from '../shared/lean.js';
 export {LAMPS} from './carbody.js';
 export const PAINT = [0xdedbd4, 0x3d4348, 0x9aa1a5, 0x7b2f2b, 0x35526d, 0x75856f, 0xc3beb2, 0x262b30, 0xb3bec2, 0xe6e2d8, 0x5d7f8c, 0xa98f6c, 0xcfd2d0, 0x51585c];
 const ALIKE = [0, 1, 2, 3, 4, 5, 0, 1, 2, 0, 6, 7, 0, 1], VANS = [5, 10, 4, 3, 11, 10];   // which colors look alike from a few meters; the colors of the vans under their cream roof
@@ -44,7 +45,7 @@ function shortLook(head, tail) {
   const flat = step(abs(floor(attribute('tone', 'vec4').w.add(.02)).sub(TAG.shade)), .4); glass.userData.lay = P => { const t = cameraPosition.sub(P), l = length(t).max(.1); return P.add(t.div(l).mul(l.mul(.004).add(.02).min(.3)).mul(flat)); }; glass.positionNode = glass.userData.lay(positionLocal); return {solid, glass};
 }
 export function carLook({ahead = attribute('ahead', 'vec2'), head = float(0), tail = float(0)} = {}) {
-  if (!lineT) { lineT = new THREE.DataTexture(drawLines(LINES), SHEET.wide, SHEET.high); lineT.minFilter = lineT.magFilter = THREE.LinearFilter; lineT.generateMipmaps = false; lineT.needsUpdate = true; }
+  if (!lineT) { lineT = new THREE.DataTexture(drawLines(LINES), SHEET.wide, SHEET.high); lineT.minFilter = lineT.magFilter = THREE.LinearFilter; lineT.generateMipmaps = false; lineT.needsUpdate = true; once(lineT); }
   if (LIGHT) return shortLook(head, tail);
   const tone = varying(attribute('tone', 'vec4')), surf = varying(attribute('surf', 'vec4')), drawn = varying(attribute('drawn', 'vec4')), p = varying(attribute('position', 'vec3')), paint = varying(attribute('paintColor', 'vec3')), way = varying(ahead), on = varying(vec2(head, tail)), code = tone.w.add(.02), tag = floor(code), own = fract(code).sub(.02).mul(2).clamp(0, 1), is = k => step(abs(tag.sub(k)), .4);
   const e = cameraPosition.sub(positionWorld), far = length(e), V = e.div(far), N = normalWorld, nv = abs(dot(N, V)), graze = pow(float(1).sub(nv).clamp(0, 1), 5), R = reflect(V.negate(), N);

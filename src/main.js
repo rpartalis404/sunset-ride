@@ -9,7 +9,8 @@ import {load} from './shared/pack.js';
 import {openPicture, picture, castSmall, pastRider, spot, STREET} from './shared/picture.js';
 import {ease} from './shared/ease.js';
 import {breathe} from './shared/breath.js';
-import {LIGHT, ONLY, SAFARI, GL, has} from './shared/device.js';
+import {LIGHT, ONLY, SAFARI, GL, TOUCH, has} from './shared/device.js';
+import {lean} from './shared/lean.js';
 const ONE = SAFARI && !GL;   // its WebGPU translates one program after the other
 import {ORDER, leaveWord} from './game/door.js';
 import {Touch} from './game/touch.js';
@@ -18,7 +19,7 @@ import {SHAPES} from './world/plants.js';
 import {makeStreet} from './world/land.js';
 import {makeShore} from './shore/ground.js';
 import {parkRegion, eastRegion} from './world/region.js';
-import {farWorld, hideBand, plainFar, thinFar, farTrees} from './world/far.js';
+import {farWorld, hideBand, plainFar, thinFar, farTrees, landT} from './world/far.js';
 import {beyond} from './world/beyond.js';
 import {sutroTower, towerLight, TOWER} from './world/tower.js';
 import {makeWoods, reachU, fineU} from './world/woods.js';
@@ -103,6 +104,8 @@ import {makeFront} from './park/front.js';
 const TESTS = Q.has('manual'), TITLE = !LIGHT && (Q.has('title') || !TESTS && !Q.has('place')), SOLO = LIGHT && !TESTS, REAL = TITLE || SOLO, HAS = {street: has('street'), sea: has('sea'), park: has('park')}, DOOR = globalThis.__door ?? null, screen = DOOR?.screen ?? new Screen();   // DOOR: the menu stands there already (game/door.js); its parts are taken over at the very end
 const clock = {}, mark = n => { clock[n] = Math.round(performance.now()); globalThis.__trace?.(n); if (REAL) screen.loading(n); }, breath = () => REAL ? breathe() : null, streetJob = orderStreet(), seaJob = HAS.sea && (REAL || Q.get('place') === 'sea' || Q.has('sea')) ? orderSea() : null;
 if (!REAL) { document.body.classList.remove('starting'); screen.name(false); screen.open(); }
+// a phone cannot hold the workshop of the street and everything else at the same time: there the street is put together first, and the rest when its worker is gone
+if (SOLO && (SAFARI || TOUCH)) await streetJob.there;
 const [SEEN, T, L, FAR, HILL, PARK, WOOD, SHORE, UPPER, ROADS, EAST] = await Promise.all([load('./bake/seen.bin').catch(() => null), ...['street', 'lines', 'far', 'hill', 'park', 'woods', 'shore', 'upper', 'roads', 'east'].map(f => load(`./bake/${f}.bin`)), ...[600, 700, 800].map(w => document.fonts.load(w + ' 40px Overpass').catch(() => {}))]); mark('loaded');
 await openPicture(); mark('gpu'); await breath();
 const shore = makeShore(SHORE), land = makeStreet(T, shore), lots = readLots(T, land), skate = skateCourse(L, land, lots, HILL, UPPER), park = parkCourse(L), glade = parkRegion(PARK, park, shore), east = eastCourse(EAST), meadow = eastRegion(EAST, east);   // east: the ride beyond the lake, to the stadium
@@ -304,7 +307,7 @@ if (TITLE) picture.rush(true); if (SOLO) { await picture.each(() => frame(1e-4),
 // behind the still picture everything is drawn once: every kind of mesh, the sea with its own passes, the fog with its rings of light. After that nothing is built any more
 const warm = async () => {
   const was = now.name, tick = breathe, fog = state.fogGoal; if (sea) { sea.show(true); sea.water.update(picture.renderer, picture.camera); sea.show(false); await tick(); }   /* the two computations of the wave: the title would send the pictures back to the street */
-  if (SOLO) { if (!TESTS) await ease.choose(() => frame(1e-4), picture.queue); pics.ready(canvas); cut.ready(canvas); return; }   // the light version: its programs are all there already
+  if (SOLO) { const all = []; scene.traverse(o => { if (o.isMesh) all.push(o); }); lean(all); street.beach = null; { const {width, height} = landT.image; landT.image = {width, height}; } if (!TESTS) await ease.choose(() => frame(1e-4), picture.queue); pics.ready(canvas); cut.ready(canvas); return; }   // the light version: its programs are all there already
   if (picture.jobs) { await picture.warm(() => frame(1e-4), (k, n) => screen.loading('ordered', k / n)); mark('ordered'); await picture.built((k, n) => screen.loading('built', k / n)); picture.rush(false); mark('built'); }   // order every program, wait for all of them together
   await picture.warm(() => frame(1e-4), (k, n) => screen.loading('warm', k / n)); state.fogGoal = 1; picture.setFog(1); for (let i = 0; i < 2; i++) { frame(1e-4); await tick(); } state.fogGoal = fog; picture.setFog(fog); now = places[was]; sea?.show(was === 'sea'); frame(1e-4); if (!TESTS) await ease.choose(() => frame(1e-4), picture.queue);   /* how sharp and how full the picture may be on this computer */
   pics.ready(canvas); cut.ready(canvas); await tick();

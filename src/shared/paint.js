@@ -5,7 +5,10 @@ import {noi} from './noise.js';
 import {pxU} from './base.js';
 import {KEY, scene, skyNow, nightU, fogU, fogMix, sunU, sunC, clearTo, depthN, blaze, caught} from './sky.js';
 import {picture} from './picture.js';
-import {LIGHT} from './device.js';
+import {LIGHT, TOUCH} from './device.js';
+import {letGo, once} from './lean.js';
+import {lite} from './kit.js';
+lite.once = LIGHT;   // in the light version a kit is packed once and then keeps nothing
 const keyU=uniform(KEY);   // toward the lamp
 function paintMaterial(moving){const col=attribute('color','vec4'),mId=varying(col.a.mul(255/28)),vCol=varying(col.rgb.mul(col.rgb).mul(2)),isM=k=>step(abs(mId.sub(k)),float(.4)),p=moving?varying(positionLocal):positionWorld,when=mId.sub(4).mul(3.8),on=isM(4).mul(smoothstep(when,when.add(.08),nightU)),off=isM(4).sub(on);
  const hm=new THREE.MeshStandardNodeMaterial({side:THREE.DoubleSide}),flat=p.xz.mul(mix(.35,.42,isM(5))),
@@ -27,8 +30,7 @@ function shortPaint() { const col = attribute('color', 'vec4'), id = varying(col
   const m = new THREE.MeshStandardNodeMaterial({side: THREE.DoubleSide}); m.colorNode = v.mul(grain.add(1)).mul(lamp.mul(on.oneMinus()).mul(-.9).add(1)); m.roughnessNode = float(.93).sub(between(.5, 1.5).mul(.70)).sub(between(1.5, 2.5).mul(.40)); m.receivedShadowPositionNode = p.add(normalWorldGeometry.mul(.07));
   m.emissiveNode = v.mul(on).mul(nightU.mul(.55).add(.62)).add(vec3(.20, .125, .03).mul(sunC.r).mul(pow(max(dot(normalize(p.sub(cameraPosition)), sunU), 0), 3)).mul(leaf).mul(v.g.mul(3).min(1)).mul(smoothstep(.98, .7, abs(normalWorldGeometry.y)))); return m; }
 export const paintM = LIGHT ? shortPaint() : paintMaterial(false), movingM = LIGHT ? paintM : paintMaterial(true);   // movingM: the same for things that drive or are drawn many times (its noise sticks to the thing, not to the world)
-/** The light version keeps nothing twice: once a mesh lies on the graphics chip, the page lets go of its own copy of the corners (three.js only asks for the kind of the list afterwards, never for its numbers) */
-const letGo = function (renderer) { const g = this.geometry, B = renderer.backend, there = a => { const d = B.has(a) ? B.get(a) : null; return !!(d && (d.buffer || d.bufferGPU)); }, all = [...Object.values(g.attributes), ...(g.index ? [g.index] : [])]; if (!all.every(there)) return; for (const a of all) a.array = new a.array.constructor(0); delete this.onAfterRender; };
+/** the light version keeps nothing twice (lean.js) */
 export const slim = m => { if (LIGHT) m.onAfterRender = letGo; return m; };
 /** a mesh from kit.pack(). o: {name, max, min, noAO, shadow, mat} */
 export function kitMesh(k, {name = 'built', max = 0, min = 0, noAO = false, shadow = true, mat = paintM, into = scene} = {}) {
@@ -59,7 +61,7 @@ export function wireMesh(lines, max = 0) {
   const m = new THREE.Mesh(geo(V, {p: ['position', 3], o: ['side', 3]}), wireM); m.name = 'wires'; m.userData = {noAO: true, max}; m.renderOrder = 3; scene.add(m); return slim(m);
 }
 /** a canvas w x h to paint on (cv.g). In the light version it has half as many points each way, and the painter does not notice */
-export const canvas = (w, h) => { const cv = document.createElement('canvas'), k = LIGHT ? .5 : 1; cv.width = Math.round(w * k); cv.height = Math.round(h * k); cv.g = cv.getContext('2d'); if (k < 1) cv.g.scale(cv.width / w, cv.height / h); return cv; };
+export const canvas = (w, h) => { const cv = document.createElement('canvas'), k = TOUCH ? .38 : LIGHT ? .5 : 1; cv.width = Math.round(w * k); cv.height = Math.round(h * k); cv.g = cv.getContext('2d'); if (k < 1) cv.g.scale(cv.width / w, cv.height / h); return cv; };
 /** a picture made of letters. draw(g, w, h) paints on a canvas; the result is a material for kit.card lists */
-export function letters(w, h, draw) { const cv = canvas(w, h); draw(cv.g, w, h); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = LIGHT ? 4 : 8; return new THREE.MeshStandardNodeMaterial({map: t, roughness: .5, alphaTest: .5}); }
+export function letters(w, h, draw) { const cv = canvas(w, h); draw(cv.g, w, h); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = LIGHT ? 4 : 8; once(t); return new THREE.MeshStandardNodeMaterial({map: t, roughness: .5, alphaTest: .5}); }
 export const cardMesh = (V, mat, max = 0) => { const m = new THREE.Mesh(geo(V, {p: ['position', 3], n: ['normal', 3], u: ['uv', 2]}), mat); m.name = 'signs'; m.castShadow = !LIGHT; m.userData = {max}; scene.add(m); return slim(m); };

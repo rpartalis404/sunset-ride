@@ -15,6 +15,7 @@ import {Wheels} from './wheels.js';
 import {World} from './world.js';
 import {Circle} from './circle.js';
 import {W} from '../shared/frame.js';
+import {LIGHT, has} from '../shared/device.js';
 const {abs, min, max} = Math, NOW = () => performance.now();
 // what is made first, what can wait
 const FIRST = {street: ['pop', 'land', 'clack', 'rough', 'hum', 'grit', 'silk', 'catch', 'push', 'hall', 'street', 'wind', 'surf', 'scrape', 'iron', 'curb', 'step', 'shuff', 'slap', 'brush', 'stairs', 'sand', 'wood', 'roof', 'tin'], park: ['hop', 'thup', 'dirt', 'gravel', 'chips', 'bump', 'ticks', 'chain', 'knob', 'hall', 'woods', 'leaves', 'wind', 'brake', 'leaf', 'brush', 'stairs', 'sand', 'boards', 'tunnel', 'step', 'shuff', 'clack', 'slap', 'curb', 'wood', 'iron', 'roof', 'tin', 'scrape'], sea: ['surf', 'wind', 'hall', 'step', 'shuff', 'wade', 'foam', 'stroke', 'rush', 'crush', 'lap', 'plunge', 'under', 'bubbles', 'fan', 'breath', 'tube', 'barrel', 'slap', 'wings']},
@@ -22,11 +23,17 @@ const FIRST = {street: ['pop', 'land', 'clack', 'rough', 'hum', 'grit', 'silk', 
 // what is heard only beyond the lake is made last of all
 const EAST = ['bowl', 'crowd', 'cheer', 'applause', 'clap', 'whistle', 'laugh', 'call', 'trickle', 'bamboo'];
 // the band's hall is 2.4 seconds of chance; the worker makes it, so that the page does not stop for it. On a stage the crowd has its say between two tunes (breath: seconds)
-let hall = null; class Players extends Band {
+const NOTES = 'notes.opus', SHORT = {hall: 1.5, bowl: 2}; let hall = null; class Players extends Band {
   _hall() { return hall; }
   /* one list of files after the other: a place that is left again at once must not mix up what comes next */
-  load(...a) { const go = () => super.load(...a); return this.busy = (this.busy ?? Promise.resolve()).then(go, go); }
+  load(...a) { if (LIGHT && hall && !this.hall.buffer) this.hall.buffer = hall; const go = () => super.load(...a); return this.busy = (this.busy ?? Promise.resolve()).then(go, go); }
   _begin(q, at, seam) { return super._begin(q, this.breath && q.rest ? at + this.breath : at, seam); }
+  // unpacked, a recording is a hundred times as large as its file. The light version unpacks it at 32 kHz instead of 48, the rider's notes at 24, and fetches a piece only when it is about to be played: 57 MB become 26. (Not in band.js: every build takes that one from reference/band as it is)
+  _buffer(file) {
+    if (!LIGHT || !globalThis.OfflineAudioContext) return super._buffer(file); const had = this.buffers.get(file); if (had) return had;
+    const e = this.line[this.line.length - 1], is = q => !!q && this._sec(q)?.file === file; if (!(file === NOTES || is(this.start) || e && (is(this.asked) || this.ctx.currentTime > e.end - 18 && is(this._next(e))))) return {promise: Promise.resolve()};
+    const p = {promise: fetch(this.base + file).then(r => { if (!r.ok) throw Error(file + ' ' + r.status); return r.arrayBuffer(); }).then(a => new OfflineAudioContext(2, 1, file === NOTES ? 24000 : 32000).decodeAudioData(a)).then(b => p.buffer = b).catch(e => { this.buffers.delete(file); this.trouble = e; })}; this.buffers.set(file, p); return p;
+  }
 }
 
 export class Sound {
@@ -63,13 +70,14 @@ export class Sound {
   _band(k) { const b = new Players(this.ctx, {base: this.base, to: this.desk.music, timer: !this.test, rides: this.rides}); (this.bands ??= [])[k] = b; b.volume = this._music; this.band ??= b; }
   // the maker's list: first what this place needs, then the rest
   _ask(place) {
-    if (!this.maker) { try { this.maker = new Worker(new URL('./maker.js', import.meta.url), {type: 'module'}); this.maker.onmessage = e => this._take(e.data); this.maker.onerror = () => { this.maker = {postMessage: L => this._make(L)}; const L = [...this.asked].filter(n => !this.got?.has(n)); this._make(L); }; } catch { this.maker = {postMessage: L => this._make(L)}; } }
-    const L = [...FIRST[place] ?? [], ...THEN, ...FIRST.street, ...FIRST.park, ...FIRST.sea, ...EAST].filter(n => !this.asked.has(n) && this.asked.add(n)); if (L.length) { this.made = false; this.maker.postMessage(L); }
+    if (!this.maker) { try { this.maker = new Worker(new URL('./maker.js', import.meta.url), {type: 'module'}); this.maker.onmessage = e => this._take(e.data); if (LIGHT) this.maker.postMessage({few: 3}); this.maker.onerror = () => { this.maker = {postMessage: L => this._make(L)}; const L = [...this.asked].filter(n => !this.got?.has(n)); this._make(L); }; } catch { this.maker = {postMessage: L => this._make(L)}; } }
+    const L = [...FIRST[place] ?? [], ...THEN, ...has('street') ? FIRST.street : [], ...has('park') ? FIRST.park : [], ...has('sea') ? FIRST.sea : [], ...has('park') ? EAST : []].filter(n => !this.asked.has(n) && this.asked.add(n)); if (L.length) { this.made = false; this.maker.postMessage(L); }
   }
   // no worker here? then one sound after the other on the page itself, with pauses
-  async _make(L) { const {make, RECIPES} = await import('./make.js'); for (const name of L) for (let k = 0, of = RECIPES[name].many ?? 1; k < of; k++) { this._take({name, k, of, rate: RECIPES[name].rate, ch: make(name, k)}); await new Promise(r => setTimeout(r, 30)); } this._take({done: L.length}); }
-  _take(q) { if (q.done) { this.made = true; return; } (this.got ??= new Set()).add(q.name); if (this.test && this.desk) return this._put(q); this.raw.push(q); this._work(); }
-  _put(q) { if (q.name === 'hall') { hall = this.ctx.createBuffer(2, q.ch[0].length, q.rate); q.ch.forEach((c, i) => hall.copyToChannel(c, i)); for (const b of this.bands) this.test ? b.hall.buffer = hall : this.jobs.push(() => { b.hall.buffer = hall; }); } else this.desk.take(q); if (q.name === 'bowl') { const set = () => { this.kezar.bowl.buffer = this.desk.store.get('bowl')[0]; }; this.test ? set() : this.jobs.push(set); } }
+  async _make(L) { const {make, RECIPES, versions} = await import('./make.js'); for (const name of L) for (let k = 0, of = versions(name, LIGHT ? 3 : 99); k < of; k++) { this._take({name, k, of, rate: RECIPES[name].rate, ch: make(name, k)}); await new Promise(r => setTimeout(r, 30)); } this._take({done: L.length}); }
+  _take(q) { if (q.done) { this.made = true; if (LIGHT && this.maker?.terminate) { this.maker.terminate(); this.maker = {postMessage: L => this._make(L)}; } return; } (this.got ??= new Set()).add(q.name); if (this.test && this.desk) return this._put(q); this.raw.push(q); this._work(); }
+  _put(q) { if (LIGHT && SHORT[q.name]) q.ch = q.ch.map(c => { const n = Math.floor(SHORT[q.name] * q.rate), fade = .4 * q.rate, d = c.slice(0, n); for (let i = Math.floor(n - fade); i < n; i++) d[i] *= (n - i) / fade; return d; });   /* Safari needs 9 MB for each second of an echo: in the light version they are shorter, and only there while somebody hears them */
+    if (q.name === 'hall') { hall = this.ctx.createBuffer(2, q.ch[0].length, q.rate); q.ch.forEach((c, i) => hall.copyToChannel(c, i)); for (const b of this.bands) this.test ? b.hall.buffer = hall : this.jobs.push(() => { if (!LIGHT || b === this.band || b.list) b.hall.buffer = hall; }); } else this.desk.take(q); if (q.name === 'bowl' && !LIGHT) { const set = () => { this.kezar.bowl.buffer = this.desk.store.get('bowl')[0]; }; this.test ? set() : this.jobs.push(set); } }
   // one piece of work, then the picture gets its turn
   _work() { if (this.busy || !this.ctx || !this.jobs.length && !this.raw.length) return; this.busy = true; setTimeout(() => { const t = NOW(); do { if (this.jobs.length) this.jobs.shift()(); else this._put(this.raw.shift()); } while (NOW() - t < 1.5 && (this.jobs.length || this.raw.length)); this.busy = false; this._work(); }, 4); }
   _levels() { if (!this.desk) return; const m = this._music * this.calm; for (const b of this.bands ?? []) if (!b.leaving) { const v = m * (b.share ?? 1); if (b._volume !== v) b.volume = v; if (b._on !== this._on) b.on = this._on; } this.desk.effectsAt = this._effects / .8 * (this._on && this.state === 'playing' && !this.quiet ? 1 : 1.25) * this.calm; this.desk.level(this.desk.effectsAt, .1); }
@@ -97,7 +105,7 @@ export class Sound {
     return line > now + (inside ? 1.2 : 5) && line + long + 2 * bar >= there;
   }
   _leave(b) { const t = this.ctx.currentTime; b.out.gain.cancelScheduledValues(t); b.out.gain.setTargetAtTime(0, t, .5); b.leaving = t + 2.2; if (this.garage && b.at) { b.garageOut.disconnect(); b.at = null; } }
-  _gone(b) { b.share = 1; b.breath = 0; if (b.there) { b.there = false; b.out.disconnect(); b.out.connect(this.desk.music); } for (const e of b.line) for (const [n] of e.nodes) try { n.stop(); } catch {} b.line = []; b.live = false; b.ended = false; b.asked = null; b.leaving = 0; b.ringing = []; b._rail = null; for (const f of b.buffers.keys()) if (f !== 'notes.opus') b.buffers.delete(f); }
+  _gone(b) { b.share = 1; b.breath = 0; if (b.there) { b.there = false; b.out.disconnect(); b.out.connect(this.desk.music); } for (const e of b.line) for (const [n] of e.nodes) try { n.stop(); } catch {} b.line = []; b.live = false; b.ended = false; b.asked = null; b.leaving = 0; b.ringing = []; b._rail = null; for (const f of b.buffers.keys()) if (f !== 'notes.opus') b.buffers.delete(f); if (LIGHT && b !== this.band) b.hall.buffer = null; }
   _hush(on) { if (this.quiet === on) return; this.quiet = on; this.band.hush(on); this._levels(); }
   /* the last evening: the four play their own song on the dune beside the log (world.spots 'garage', stage: 1 somebody comes to the log, 2 they want to play). The resting player gets it ready; four clicks of the sticks, and it is heard from where they stand, however one turns the head. beat goes back to the people, so that hands and drums move with what one hears */
   _stage(w) {
@@ -114,7 +122,7 @@ export class Sound {
     this.circle.update(w, s, q?.on ? null : this.band); const open = ss(2550, 2612, s);
     // the ride's own tune draws back. Whoever lands beyond the carousel (the page of places) never hears it: there the player that just got ready for the ride goes onto the stage at once
     if (!q?.on && !q?.dead) { const v = s < 1500 ? 1 : 1 - ss(2060, 2305, s), x = this.band; if (abs(v - (x.share ?? 1)) > .015 || !v && x.share !== 0) { x.share = v; this._levels(); } }
-    if (!q) { const here = s > 2305, old = this.band, b = here ? old : this.bands[old === this.bands[0] ? 1 : 0], rides = this.rides ?? old.rides; w.stageBeat = -9; if (s < 1500 || !rides || b.leaving) { if (here) o.crowd(w, s, open, true); return; } this.circle.fetch(this.ctx); if (here) { this.job = (this.job ?? 0) + 1; this.due = false; this.state = 'loading'; } if (b.live || b.line.length) this._gone(b); this.coming = ''; b.asked = null; b._rail = null; b.rides = {...rides, stage: STAGE}; b.tunes = old.tunes; b.tab ??= old.tab; b.notes ??= old.notes; q = this.gig = {b, ready: false, dead: false, on: false, t0: 0, over: null, count: null, clapAt: 0, next: false}; this._hire(b, s).then(() => { q.ready = true; }, e => { q.dead = true; console.warn('the band on the stage cannot play:', e.message ?? e); }); }
+    if (!q) { const here = s > 2305, old = this.band, b = here ? old : this.bands[old === this.bands[0] ? 1 : 0], rides = this.rides ?? old.rides; w.stageBeat = -9; if (s < 1500 || !rides || b.leaving) { if (here) o.crowd(w, s, open, true); return; } if (LIGHT && K && !K.bowl.buffer) K.bowl.buffer = this.desk.store.get('bowl')?.[0] ?? null; this.circle.fetch(this.ctx); if (here) { this.job = (this.job ?? 0) + 1; this.due = false; this.state = 'loading'; } if (b.live || b.line.length) this._gone(b); this.coming = ''; b.asked = null; b._rail = null; b.rides = {...rides, stage: STAGE}; b.tunes = old.tunes; b.tab ??= old.tab; b.notes ??= old.notes; q = this.gig = {b, ready: false, dead: false, on: false, t0: 0, over: null, count: null, clapAt: 0, next: false}; this._hire(b, s).then(() => { q.ready = true; }, e => { q.dead = true; console.warn('the band on the stage cannot play:', e.message ?? e); }); }
     const b = q.b; if (q.dead) return; if (!q.t0) { if (!q.ready || s < 2045) { if (s > 2305) o.crowd(w, s, open, true); return; } q.t0 = t + .15; b.share = 1; b.breath = BREATH; b.fog = w.fog * .3; b.flow = .7; b.out.disconnect(); b.out.connect(K.in); b.there = true; if (s < 2305) { K.lid.to(150, .01); K.top.to(150, .01); } this._open(b, q.t0); if (s > 2305) { const g = b.out.gain, v = g.value; g.cancelScheduledValues(0); g.setValueAtTime(0, t); g.setTargetAtTime(v, q.t0, .5); } }
     if (!q.on && s > 2305) { const old = this.band; if (old !== b) { this.job = (this.job ?? 0) + 1; this.due = false; if (old.live || old.line.length) this._leave(old); } this.band = o.band = b; q.on = true; this.quiet = false; this.last = false; this.state = 'playing'; this._levels(); }
     // how much of it gets here: how loud, how dull, how much echo, how much the wind takes away (HEARD), and from where

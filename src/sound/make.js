@@ -261,5 +261,7 @@ const ROOMS = {
   hall: {rate: 48000, room: 1, make: r => { const R = 48000, n = floor(2.4 * R); return [0, 1].map(() => { const d = new Float32Array(n); let l = 0, s = 0; for (let i = 0; i < n; i++) { const t = i / R; l += (.55 * exp(-t * .9) + .06) * (r() * 2 - 1 - l); d[i] = t < .012 ? 0 : l * exp(-t * 3.2) * min(1, (t - .012) / .02); s += d[i] ** 2; } s = .5 / sqrt(s); for (let i = 0; i < n; i++) d[i] *= s; return d; }); }},      // word for word the hall of band.js, only made here, so that nothing stops
 };
 export const RECIPES = {...SKATE, ...BIKE, ...PLACE, ...LIFE, ...TOWN, ...WATER, ...LOG, ...PEOPLE, ...GARDEN, ...ROOMS};
+// how many versions of a sound: all, or no more than a few. The horns are twelve different notes, they stay
+export const versions = (name, few = 99) => name === 'horn' ? RECIPES[name].many : Math.min(few, RECIPES[name].many ?? 1);
 // makes one sound: its channels, one version
 export const make = (name, k = 0) => { let h = 7 + k * 101; for (const c of name) h = h * 31 + c.charCodeAt(0) | 0; return RECIPES[name].make(dice(h), k); };

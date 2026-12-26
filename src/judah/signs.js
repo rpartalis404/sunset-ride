@@ -10,6 +10,7 @@ import {Fn, If, uniform, length, exp, vec3, vec4, float, uv, texture, output, ma
 import {table, skyNow, nightU, fogU, fogSee, clearU, haze, viewDir, dist, sunU, sunC, caught} from '../shared/sky.js';
 import {AT, WIDE, HIGH, LIT0, LIT1} from './sign-list.js';
 import {write, sign, wideOf} from './letters.js';
+import {once} from '../shared/lean.js';
 const some = i => { let x = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ x >>> 16) >>> 0) / 4294967296; };
 /* ---------- small helpers: boards, lines, wear ---------- */
 const round = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); }, disc = (g, x, y, r, c, ry = r, t = 0) => { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, r, ry, t, 0, 7); g.fill(); };
@@ -91,7 +92,7 @@ export function shortSigns(t, shines = true) {
 /** the one material of all lettered cards. Signs of the LIT rows shine by themselves; the corner called 'glass' is a shop window's pane: nothing but the sky it mirrors */
 export function shopSigns() {
   if (made) return made; const cv = canvas(WIDE, HIGH); paintSigns(cv.g);
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = LIGHT ? 4 : 8; t.premultiplyAlpha = true;   // painted edges keep their own color instead of a dark rim
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = LIGHT ? 4 : 8; t.premultiplyAlpha = true; once(t);   // painted edges keep their own color instead of a dark rim
   if (LIGHT) return made = shortSigns(t);
   const m = made = new THREE.MeshStandardNodeMaterial({roughness: .62, transparent: true, premultipliedAlpha: true, fog: false}), at = uv(), q = texture(t, at), c = q.rgb.div(max(q.a, .004)), up = float(1).sub(at.y).mul(HIGH), lit = step(LIT0, up).mul(step(up, LIT1)), glass = step(up, 36).mul(step(at.x, 130 / WIDE));
   m.colorNode = vec4(mix(c, vec3(0), max(glass, lit.mul(.6))), 1); m.emissiveNode = c.mul(lit.mul(nightU.mul(.75).add(.85)).add(nightU.mul(.13))).mul(glass.oneMinus());   // painted boards keep a little light of their own lamps

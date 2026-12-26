@@ -6,15 +6,16 @@
 //   if (pics.due) { if (pics.due === 'tap') pics.frame(...); draw; pics.copy(canvas, meta) }
 import * as THREE from 'three/webgpu';
 import './pages.css';
+import {LIGHT} from '../shared/device.js';
 const {sin, cos, atan, atan2, tan, abs, min, max, hypot, exp, PI} = Math, W = 1200, H = 800, WIDE = W / H, clamp = (x, a, b) => max(a, min(b, x)), wrap = a => atan2(sin(a), cos(a));
 const up = new THREE.Vector3(0, 1, 0), o = new THREE.Vector3(), right = new THREE.Vector3(), q = new THREE.Quaternion(), qx = new THREE.Quaternion();
 export class Pictures {
   constructor({click = () => {}} = {}) {
     Object.assign(this, {click, due: null, down: false, t: 0, k: 1, yaw: 0, pitch: 0, rest: 9, tonight: [], best: 0, laid: false, at: 0, calm: false}); if (typeof document === 'undefined') return;
     const add = id => { const e = document.createElement('div'); e.id = id; document.body.append(e); return e; }; this.flash = add('flash'); this.print = add('print'); this.prints = add('prints');
-    // all paper is there before the ride begins
-    this.pool = Array.from({length: 12}, () => { const c = document.createElement('canvas'); c.width = W; c.height = H; c.ink = c.getContext('2d', {alpha: false}); c.ink.fillRect(0, 0, 1, 1); return c; });
-    this.small = Array.from({length: 14}, () => { const c = document.createElement('canvas'); c.width = 480; c.height = 320; c.ink = c.getContext('2d', {alpha: false}); c.ink.imageSmoothingQuality = 'high'; c.ink.fillRect(0, 0, 1, 1); c.of = ''; return c; });
+    // all paper is there before the ride begins. A phone gets each sheet when it is needed, and no more than six large ones: together they would take 50 MB
+    this.sheet = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; c.ink = c.getContext('2d', {alpha: false}); c.ink.fillRect(0, 0, 1, 1); return c; }; this.slip = () => { const c = document.createElement('canvas'); c.width = 480; c.height = 320; c.ink = c.getContext('2d', {alpha: false}); c.ink.imageSmoothingQuality = 'high'; c.ink.fillRect(0, 0, 1, 1); c.of = ''; return c; };
+    this.pool = LIGHT ? [] : Array.from({length: 12}, this.sheet); this.small = LIGHT ? [] : Array.from({length: 14}, this.slip);
   }
   /** behind the opening: every sheet of paper takes one picture, because the very first copy of all is slow */
   ready(from) { for (const c of this.pool) c.ink.drawImage(from, 0, 0, W, H); for (const c of this.small) c.ink.drawImage(from, 0, 0, 480, 320); }
@@ -41,7 +42,7 @@ export class Pictures {
     cam.lookAt(best.x + sin(best.yaw) * cos(pitch), y + sin(pitch), best.z - cos(best.yaw) * cos(pitch)); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); return best;
   }
   /* ---------- paper ---------- */
-  paper() { let c = this.pool.find(p => !this.tonight.some(t => t.canvas === p)); if (!c) { const i = max(0, this.tonight.findIndex(t => t.kind === 'own')); c = this.tonight.splice(i, 1)[0].canvas; } return c; }
+  paper() { let c = this.pool.find(p => !this.tonight.some(t => t.canvas === p)); if (!c && LIGHT && this.pool.length < 6) this.pool.push(c = this.sheet()); if (!c) { const i = max(0, this.tonight.findIndex(t => t.kind === 'own')); c = this.tonight.splice(i, 1)[0].canvas; } return c; }
   /** in the same breath as the drawing: the finished picture onto paper */
   ink(from, meta) { const same = meta.kind !== 'own' ? this.tonight.find(t => t.kind === meta.kind) : null, c = same?.canvas ?? this.paper(), w = from.width, h = from.height, sw = min(w, h * WIDE), sh = sw / WIDE; c.ink.imageSmoothingQuality = 'high'; c.ink.drawImage(from, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, W, H); if (same) Object.assign(same, meta); else this.tonight.push({canvas: c, ...meta}); return c; }
   /** the player's own picture: seen for a moment, then into the pocket at (x, y) on the screen */
@@ -53,7 +54,7 @@ export class Pictures {
   /** one of the game's own: nobody notices */
   quiet(from, kind, meta) { this.ink(from, {kind, ...meta}); }
   /** the first time a moment is found: a small one for its light on the title's map. It is written down when nobody rides */
-  find(from, id) { const c = this.small.find(q => !q.of); if (!c) return; const w = from.width, h = from.height, sw = min(w, h * WIDE), sh = sw / WIDE; c.ink.drawImage(from, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, 480, 320); c.of = id; }
+  find(from, id) { let c = this.small.find(q => !q.of); if (!c && LIGHT && this.small.length < 14) this.small.push(c = this.slip()); if (!c) return; const w = from.width, h = from.height, sw = min(w, h * WIDE), sh = sw / WIDE; c.ink.drawImage(from, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, 480, 320); c.of = id; }
   async keepFinds() { for (const c of this.small ?? []) if (c.of && !c.busy) { c.busy = true; try { await box.find(c.of, c); } catch (e) { console.warn('the small picture could not be kept:', e.message ?? e); } c.of = ''; c.busy = false; } }
   /* ---------- on the log ---------- */
   lay() { if (this.laid || !this.tonight.length) return false; this.laid = true; this.at = max(0, this.tonight.findLastIndex(t => t.kind === 'own')); if (!this.tonight.some(t => t.kind === 'own')) this.at = this.tonight.length - 1; this.prints.replaceChildren(...this.tonight.map(t => { const e = document.createElement('div'); e.className = 'card'; t.canvas.remove(); e.append(t.canvas); t.el = e; return e; })); this.prints.offsetWidth; this.show(); return true; }

@@ -4,11 +4,11 @@
 //   behind the opening: await ease.choose(frame, queue)      after every picture of a ride: ease.watch(t0, queue)      at a cut: ease.turn()
 // What only makes the picture lighter comes at once. A new sharpness needs new screen buffers, which take a moment: it waits for the next cut.
 import {Q} from './base.js';
-import {LIGHT} from './device.js';
+import {LIGHT, TOUCH} from './device.js';
 // the light version counts in millions of pixels instead: a phone has a small window and a fine screen, an old laptop the other way round
 export const STEPS = LIGHT ? [
-  {mp: 1.25, near: .60, small: .50, shade: 2},
-  {mp: .92, near: .50, small: .45, shade: 2},
+  {mp: TOUCH ? .92 : 1.25, near: .60, small: .50, shade: 2},
+  {mp: TOUCH ? .78 : .92, near: .50, small: .45, shade: 2},
   {mp: .66, near: .42, small: .40, shade: 3},
   {mp: .46, near: .36, small: .34, shade: 3},
   {mp: .31, near: .30, small: .28, shade: 4}] : [

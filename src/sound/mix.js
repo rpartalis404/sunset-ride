@@ -8,6 +8,7 @@ export class Dial {
   to(v, tau = this.tau) { const d = abs(v - this.v); if (!(d < 1e9) || d < this.least && v !== 0 || d === 0 || d < this.near * max(abs(v), abs(this.v))) return; this.v = v; this.p?.setTargetAtTime(v, this.desk.now, tau); }
 }
 // a sound that goes on: it runs (silently, if nobody wants it) as long as its place is being ridden
+import {LIGHT} from '../shared/device.js';
 export class Loop {
   constructor(desk, name, to, tau = .03) { this.desk = desk; this.name = name; this.g = desk.gain(0, to); this.level = new Dial(desk, this.g.gain, 0, tau); this.pace = new Dial(desk, null, 1, .03, .004); this.src = null; this.want = false; desk.loops.push(this); }
   run() { this.want = true; const s = this.desk.store.get(this.name); if (this.src || !s) return; const n = this.src = this.desk.ctx.createBufferSource(); n.buffer = s[0]; n.loop = true; n.playbackRate.value = this.pace.v; this.pace.p = n.playbackRate; n.connect(this.g); n.start(0, random() * s[0].duration); }
@@ -45,8 +46,8 @@ export class Desk {
   // a finished sound comes in from the maker: version k of a name
   take({name, k, of, rate, ch}) {
     const b = this.ctx.createBuffer(ch.length, ch[0].length, rate); ch.forEach((c, i) => b.copyToChannel(c, i)); let s = this.store.get(name); if (!s) this.store.set(name, s = Array(of).fill(null)); s[k] = b;
-    if (this.rooms[name]) this.rooms[name].c.buffer = b; for (const l of this.loops) if (l.name === name && l.want) l.run();
+    if (this.rooms[name] && (!LIGHT || this.rooms[name].open)) this.rooms[name].c.buffer = b; for (const l of this.loops) if (l.name === name && l.want) l.run();
   }
-  // a room that nobody listens to is not even asked
-  room(name, wet) { const r = this.rooms[name]; if (wet > 0 && !r.open) { this.toRoom.connect(r.c); r.open = true; } r.wet.to(wet); if (!wet && r.open && (r.shut ??= this.now + 3) < this.now) { this.toRoom.disconnect(r.c); r.open = false; r.shut = undefined; } if (wet) r.shut = undefined; }
+  // a room that nobody listens to is not even asked. Safari needs 9 MB for each second of an echo: in the light version only a room in which somebody is right now has one
+  room(name, wet) { const r = this.rooms[name]; if (wet > 0 && !r.open) { if (LIGHT) r.c.buffer = this.store.get(name)?.[0] ?? null; this.toRoom.connect(r.c); r.open = true; } r.wet.to(wet); if (!wet && r.open && (r.shut ??= this.now + 3) < this.now) { this.toRoom.disconnect(r.c); r.open = false; r.shut = undefined; if (LIGHT) r.c.buffer = null; } if (wet) r.shut = undefined; }
 }
