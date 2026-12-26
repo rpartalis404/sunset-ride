@@ -80,7 +80,7 @@ On a MacBook with an M1 and 16 GB, December 26, 2026, in Chrome. `npm run check`
 
 | What | Result |
 |---|---|
-| Pictures a second | 60 on all three rides in short visits (99 of 100 within 17 ms). Whole rides are being measured |
+| Pictures a second | 60 on all three rides, 99 of 100 within 17 ms (short visits; whole rides are still to be measured) |
 | First visit | a picture at once, the living start screen after about 17 seconds on a computer that has never run it, 13 later; about 10 MB, the music comes piece by piece |
 | Built while you ride | nothing: all 605 drawing programs are ready behind the opening |
 | Answer to a key | the body moves 1 or 2 pictures later |
