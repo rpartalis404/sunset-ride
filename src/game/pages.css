@@ -90,6 +90,7 @@ input[type=range] { -webkit-appearance: none; appearance: none; width: 11em; hei
 input[type=range]::-webkit-slider-runnable-track { height: .32em; border-radius: 1em; background: linear-gradient(90deg, var(--ink) calc(var(--at) * 100%), rgba(255, 250, 242, .26) 0); }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 1.3em; height: 1.3em; margin-top: -.49em; border-radius: 50%; background: var(--ink); border: 0; box-shadow: 0 .1em .35em rgba(24, 8, 14, .38); }
 #pause .credits { grid-column: 1 / -1; padding-top: 3vh; font-size: clamp(11px, .72em, 14px); line-height: 1.5; color: rgba(255, 250, 242, .66); max-width: 78em; }
+#pause .credits a { color: inherit; text-decoration: underline; text-decoration-color: rgba(255, 250, 242, .38); text-underline-offset: .15em; pointer-events: auto; }
 
 #moves .sheet { box-sizing: border-box; min-height: 100%; max-width: 72em; margin: 0 auto; padding: 4vh 3em 3vh; display: grid; align-content: center; gap: 1.05em; }
 #moves header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8em 2em; } #moves h2 { font-size: 2.5em; } #moves header .seg { width: 25em; }

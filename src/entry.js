@@ -11,3 +11,5 @@ const finger = navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').m
 if (!adapter) say('This browser cannot show the ride', 'Sunset Ride draws a whole neighborhood with WebGPU. Please open this page in a current version of Chrome or Edge, on a computer.');
 else if (finger && !Q.has('manual')) say('Bring a keyboard', 'Skating, surfing and riding here take arrow keys and a space bar, or a game controller. Please open this page on a computer.', 'Look around anyway').addEventListener('click', () => { document.getElementById('sorry').remove(); document.getElementById('load').style.display = 'block'; start(); });
 else start();
+// Visits are counted, and only at the public address (Cloudflare Web Analytics: page views and loading times). On your own computer and everywhere else nothing is sent. The number names the page, not a person.
+if (/^(www\.)?sunsetride\.online$/.test(location.hostname)) { const s = document.createElement('script'); s.type = 'module'; s.src = 'https://static.cloudflareinsights.com/beacon.min.js'; s.dataset.cfBeacon = '{"token": "8686f38a77424d83a9c29790741e5204"}'; document.head.append(s); }

@@ -44,7 +44,7 @@ npm ci
 npm run build
 ```
 
-Then double-click `Play.command` on a Mac: the game opens in Chrome, and a small Terminal window stays open while you play. Close that window to stop. On any other computer `npm run preview` does the same. `npm run dev` is for working on the code. The game runs on your computer alone: settings, postcards and high scores stay in your browser, and nothing is sent anywhere. The public page only counts its visits (Cloudflare Web Analytics, which does not collect visitors' personal data).
+Then double-click `Play.command` on a Mac: the game opens in Chrome, and a small Terminal window stays open while you play. Close that window to stop. On any other computer `npm run preview` does the same. `npm run dev` is for working on the code. The game runs on your computer alone: settings, postcards and high scores stay in your browser, and nothing is sent anywhere. The public page counts its visits, nothing else (Cloudflare Web Analytics, which does not collect visitors' personal data).
 
 ## How it is made
 
