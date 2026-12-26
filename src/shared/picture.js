@@ -7,6 +7,7 @@ import {ssao} from 'three/addons/tsl/display/SSAONode.js';
 import {bloom} from 'three/addons/tsl/display/BloomNode.js';
 import {Q, R, lerp, clamp01, ss, tU, pxU, eyeU} from './base.js';
 import {ease} from './ease.js';
+import {breathe, unseen} from './breath.js';
 import {scene, sun, KEY, sunAt, setEvening, placeFog, neutralSky, fogNow, fogU, fogMix, fogDepth, clearU, airU, setFogHeights, sunThru, skyDome, sunTurn, sunU} from './sky.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -60,6 +61,7 @@ export async function openPicture({parent = document.body, ratio = 1.5} = {}) {
   for (const k of ['createRenderPipeline', 'createRenderPipelineAsync', 'createComputePipeline', 'createComputePipelineAsync', 'createShaderModule']) { const make = device[k].bind(device); device[k] = d => { globalThis.__built++; (globalThis.__builtNames ??= []).push(k + ' ' + (d.label ?? '')); return make(d); }; }
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, .12, 90000); camera.layers.enable(1);
   Object.assign(picture, {renderer, camera});
+  unseen.turn = async () => { await device.queue.onSubmittedWorkDone(); renderer.updateFrame(); };   // three.js begins a new picture only when the screen does. In a hidden tab the opening would draw everything into one and the same picture, and most programs would never be built
   pmrem = new THREE.PMREMGenerator(renderer); dome = neutralSky();
   // contact shade first: a cheap normal pass of nearby solids feeds half-resolution SSAO, which then darkens only the ambient light
   rp = new THREE.RenderPipeline(renderer); pre = pass(scene, camera, {type: THREE.UnsignedByteType}); pre.transparent = false; pre.setLayers(near1); pre.setMRT(mrt({output: packNormalToRGB(normalView)}));
@@ -156,7 +158,7 @@ picture.rush = on => {
 picture.built = async (say = () => {}) => { const j = picture.jobs; while (j && j.done < j.n) { say(j.done, j.n); await new Promise(r => setTimeout(r, 70)); } };
 picture.kinds = () => { const M = new Map(); scene.updateMatrixWorld();   /* (a mirrored thing turns its triangles around: a program of its own) */ scene.traverse(o => { if (!o.isMesh || !o.material) return; const k = kindOf(o), n = (o.geometry.index ?? o.geometry.attributes.position).count * (o.isInstancedMesh ? .001 * Math.max(1, o.count) : 1), was = M.get(k); if (!was || n < was.n) M.set(k, {o, n}); }); return [...M.values()].map(v => v.o); };
 picture.warm = async (frame, say = () => {}, budget = 12) => {
-  const all = picture.kinds(), next = () => new Promise(r => requestAnimationFrame(() => setTimeout(r))); let k = 0;
+  const all = picture.kinds(), next = breathe; let k = 0;
   while (k < all.length) {
     const t0 = performance.now(), some = []; do { some.push(all[k++]); } while (k < all.length && some.length < 6 && performance.now() - t0 < budget);
     const was = some.map(o => { const up = []; for (let q = o; q; q = q.parent) up.push([q, q.visible]); return {o, up, cut: o.frustumCulled, n: o.count, g: o.geometry.instanceCount, layers: o.layers.mask}; });

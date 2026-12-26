@@ -8,6 +8,7 @@ import {scene, fogNow, sunU, airU, hazeU, hazeTint, clearU, sunTurn, setDay, day
 import {load} from './shared/pack.js';
 import {openPicture, picture, castSmall, pastRider, spot, STREET} from './shared/picture.js';
 import {ease} from './shared/ease.js';
+import {breathe} from './shared/breath.js';
 import {growCover, aimGaps, coverAt} from './shared/canopy.js';
 import {SHAPES} from './world/plants.js';
 import {makeStreet} from './world/land.js';
@@ -94,7 +95,7 @@ import {back, onSign} from './game/facts.js';
 
 // with ?manual (tests) the title stays away unless ?title asks for it; ?place=park goes straight to a ride
 const TESTS = Q.has('manual'), TITLE = Q.has('title') || !TESTS && !Q.has('place'), screen = new Screen();
-const clock = {}, mark = n => { clock[n] = Math.round(performance.now()); if (TITLE) screen.loading(n); }, breath = () => TITLE ? new Promise(r => requestAnimationFrame(() => setTimeout(r))) : null, streetJob = orderStreet(), seaJob = TITLE || Q.get('place') === 'sea' || Q.has('sea') ? orderSea() : null;
+const clock = {}, mark = n => { clock[n] = Math.round(performance.now()); if (TITLE) screen.loading(n); }, breath = () => TITLE ? breathe() : null, streetJob = orderStreet(), seaJob = TITLE || Q.get('place') === 'sea' || Q.has('sea') ? orderSea() : null;
 if (!TITLE) { document.body.classList.remove('starting'); screen.name(false); screen.open(); }
 const [SEEN, T, L, FAR, HILL, PARK, WOOD, SHORE, UPPER, ROADS, EAST] = await Promise.all([load('./bake/seen.bin').catch(() => null), ...['street', 'lines', 'far', 'hill', 'park', 'woods', 'shore', 'upper', 'roads', 'east'].map(f => load(`./bake/${f}.bin`)), ...[600, 700, 800].map(w => document.fonts.load(w + ' 40px Overpass').catch(() => {}))]); mark('loaded');
 await openPicture(); mark('gpu'); await breath();
@@ -290,10 +291,10 @@ const words = (dt, S, waits) => {
 };
 places.street.names = skate.stretches.map(q => ({at_m: q.at_m, name: q.name.split(',')[0].replace('The dune at Judah', 'Ocean Beach')})); for (const n of ['park', 'east', 'hill']) places[n].names = places[n].course.stretches.map(q => ({at_m: q.at_m, name: q.name.split(',')[0].replace('Two windmills and the old railroad', 'The windmills').replace('Boathouse woods and the drop', 'The boathouse woods').replace('Out to the ocean', 'Ocean Beach')}));
 today(state.day); picture.setFog(state.fogGoal); evening(state.hour ?? 5); enter(now.name, LOOP ? LOOP[0] : Q.has('at') ? lift(now.course, +Q.get('at')) : now.from); mark('entered');
-if (TITLE) { picture.rush(true); openTitle(memory.who); } for (let i = 0; i < 4; i++) { frame(1 / 60); await new Promise(r => requestAnimationFrame(r)); } mark('drawn');
+if (TITLE) { picture.rush(true); openTitle(memory.who); } for (let i = 0; i < 4; i++) { frame(1 / 60); await breathe(); } mark('drawn');
 // behind the still picture everything is drawn once: every kind of mesh, the sea with its own passes, the fog with its rings of light. After that nothing is built any more
 const warm = async () => {
-  const was = now.name, tick = () => new Promise(r => requestAnimationFrame(() => setTimeout(r))), fog = state.fogGoal; if (sea) { sea.show(true); sea.water.update(picture.renderer, picture.camera); sea.show(false); await tick(); }   /* the two computations of the wave: the title would send the pictures back to the street */
+  const was = now.name, tick = breathe, fog = state.fogGoal; if (sea) { sea.show(true); sea.water.update(picture.renderer, picture.camera); sea.show(false); await tick(); }   /* the two computations of the wave: the title would send the pictures back to the street */
   if (picture.jobs) { await picture.warm(() => frame(1e-4), (k, n) => screen.loading('ordered', k / n)); mark('ordered'); await picture.built((k, n) => screen.loading('built', k / n)); picture.rush(false); mark('built'); }   // order every program, wait for all of them together
   await picture.warm(() => frame(1e-4), (k, n) => screen.loading('warm', k / n)); state.fogGoal = 1; picture.setFog(1); for (let i = 0; i < 2; i++) { frame(1e-4); await tick(); } state.fogGoal = fog; picture.setFog(fog); now = places[was]; sea?.show(was === 'sea'); frame(1e-4); if (!TESTS) await ease.choose(() => frame(1e-4), picture.renderer.backend.device.queue);   /* how sharp and how full the picture may be on this computer */
   pics.ready(canvas); cut.ready(canvas); await tick();
