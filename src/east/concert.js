@@ -11,14 +11,16 @@ import {Solid} from '../folk/solid.js';
 import {drums, amp, sticks, guitar, strap} from '../folk/props.js';
 import {LOVERS, TINY, PLAYERS, Cast} from './looks.js';
 import {KEZAR} from '../rules/grounds.js';
+import {has, many} from '../shared/device.js';
 import {blanket, picnic, tambourine, bubbleRing, flower, flowerBasket} from './things.js';
 const {sin, cos, abs, min, max, hypot, atan2, sqrt, exp, floor, round, PI} = Math, TAU = PI * 2, wrap = a => a - TAU * round(a / TAU);
-export const STAGE = {x: 3155, z: -845, wide: 14, deep: 12}, BENCH = [3168.5, -923.4], FIELD = {x0: 3098, x1: 3212, z0: -910, z1: -856.5}, HOW_MANY = 300, TEMPO = 1.72;
+export const STAGE = {x: 3155, z: -845, wide: 14, deep: 12}, BENCH = [3168.5, -923.4], FIELD = {x0: 3098, x1: 3212, z0: -910, z1: -856.5}, HOW_MANY = many(300, .42), TEMPO = 1.72;
 /** everybody beyond the lake is in one group; the first who asks makes it, people.js adds the rest and closes it (ready) */
 export const group = world => world.guests ??= new Guests(world, world.folk);
 
 export function makeConcert(world) {
-  const guests = group(world), S = world.scenesEast ??= new Scenes(guests, world), G = (x, z) => world.meadow.ground(x, z), place = {...STAGE, ...world.stage}, floorY = world.stage?.y ?? G(place.x, place.z - place.deep / 2 - 1) + 1.3, cast = new Cast(), crowd = [], front = place.z - place.deep / 2;
+  if (!has('east')) return null;   // light version, another ride: nobody asks for the concert there
+  const guests = group(world), S = world.scenesEast ??= new Scenes(guests, world), G = (x, z) => world.meadow.ground(x, z), place = (guests.must = true, {...STAGE, ...world.stage}), floorY = world.stage?.y ?? G(place.x, place.z - place.deep / 2 - 1) + 1.3, cast = new Cast(), crowd = [], front = place.z - place.deep / 2;
   const C = world.concert = {x: place.x, y: floorY + 1.4, z: front + 3, on: true, kind: 'concert', v: 0, beat: null, now: 0, cheer: 0, flower: false, bubbles: [[3160.4, G(3160.4, -908.6) + 1.42, -908.6], [3141, G(3141, -900) + 1.42, -900]]}; world.spots?.set('concert', C);
   const TOWN = [...Array(23).keys()].map(k => S.wear('grown', k)), OLD = [0, 1, 2, 3, 4, 5].map(k => S.wear('old', k)), KIDS = [0, 1, 2, 3, 4, 5].map(k => S.wear('kid', k)), ALL = [...LOVERS, ...LOVERS, ...TOWN, ...OLD], long = q => /poncho|coat|dress/.test(q.top[0]), beat = p => { p.beat = C.now; };
   let n = 0; const r = k => rnd(n * 17.3 + k), toStage = (x, z) => atan2(place.x + (r(3) - .5) * 5 - x, z - front);
@@ -80,5 +82,5 @@ export function makeConcert(world) {
     if (C.cheer > seen + .15 && s > 2560) for (let j = 0; j < crowd.length; j++) { const p = crowd[j], d = hypot(p.x - x, p.z - z); if (d > 48 || p.glad < 2.4 || p.low === 'perch' && p.high === 'up' || rnd(j * 7 + round(s)) > lerp(.95, .25, d / 48)) continue; p.glad = -.35 * rnd(j * 3 + 1) - d * .006; }
     seen = C.cheer = max(0, C.cheer - dt / 3);
   };
-  guests.others.push(tick); return {band, crowd, edge, giver, guests, update(dt, told) { guests.update(dt, told); }};
+  guests.must = false; guests.others.push(tick); return {band, crowd, edge, giver, guests, update(dt, told) { guests.update(dt, told); }};
 }

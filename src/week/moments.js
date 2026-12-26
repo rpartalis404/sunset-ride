@@ -26,7 +26,7 @@ export class Moments {
   //   look(q)   writes the point into q.at and says whether there is anything to see now      ask(q)   the player has done it (without it: the act of the table)
   //   say(q)    it answers      enter(q)   the rider comes near      step(q)   every picture near by      behind: it lies behind the rider: a glance over the shoulder; the whole view turns around only when the rider stops
   make() {
-    const {world, folk, sound, follow, places} = this, who = folk.who ?? {}, w = this.w, skate = places.street.course, people = folk.people ?? [], theirs = id => folk.moments?.[id], park = () => world.park2?.moments ?? {};
+    const {world, folk, sound, follow, places} = this, who = folk.who ?? {}, w = this.w, skate = places.street?.course, people = folk.people ?? [], theirs = id => folk.moments?.[id], park = () => world.park2?.moments ?? {};
     const person = (o, p, up = 1.25) => p && !p.gone ? set(o, p.x, p.y + up, p.z) : false, greets = p => { hail(p); if (p) w.body.greet?.(p.x, p.z); };
     const glance = (x, y, z) => ({behind: true, look: q => set(q.at, x, y, z) && (q.back || q.t > .25 && q.t < 2.1), ask: q => q.still > 1.7 || w.turned});   // found when the view has really come around
     const own = (get, up = 0) => ({look: q => { const m = get(); return !!m?.look && m.near !== false && set(q.at, m.look.x, m.look.y + up, m.look.z); }, ask: q => !!get()?.found}), asked = id => ({look: q => { const m = theirs(id); return !!m?.look && set(q.at, m.look.x, m.look.y, m.look.z); }, say: () => theirs(id)?.answer?.('rise')});

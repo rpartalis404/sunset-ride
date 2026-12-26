@@ -56,10 +56,13 @@ export const TABLE = new Float32Array(NK * NU * 4);   // x, y, distance along th
 }
 export const SPLINE = [[1, -3, 3, -1], [4, 0, -6, 3], [1, 3, 3, -3], [0, 0, 0, 1]];   // cubic B-spline weights: smooth normals out of a coarse table
 export function cell(r, u) {
-  const y = clampJ(r, 0, NK - 1), x = clampJ(u, 0, 1) * (NU - 1), j = Math.floor(y), i = Math.floor(x), w = f => SPLINE.map(([a, b, c, d]) => (a + f * (b + f * (c + f * d))) / 6), wy = w(y - j), wx = w(x - i), o = [0, 0, 0, 0];
+  const y = clampJ(r, 0, NK - 1), x = clampJ(u, 0, 1) * (NU - 1), j = Math.floor(y), i = Math.floor(x), wy = weights(y - j, WY), wx = weights(x - i, WX), o = [0, 0, 0, 0];
   for (let m = 0; m < 4; m++) for (let n = 0; n < 4; n++) { const k = (clampJ(j + m - 1, 0, NK - 1) * NU + clampJ(i + n - 1, 0, NU - 1)) * 4; for (let c = 0; c < 4; c++) o[c] += TABLE[k + c] * wy[m] * wx[n]; }
   return o;
 }
+const WX = [0, 0, 0, 0], WY = [0, 0, 0, 0], ROWS = [0, 0, 0, 0]; function weights(f, o) { for (let i = 0; i < 4; i++) { const q = SPLINE[i]; o[i] = (q[0] + f * (q[1] + f * (q[2] + f * q[3]))) / 6; } return o; }
+/* the same for many places on ONE row, and only how far out they lie: column(r) once, then outOn(u). To find the height of the water, some fifty places are asked (level, behind) */
+const column = r => { const y = clampJ(r, 0, NK - 1), j = Math.floor(y); weights(y - j, WY); for (let m = 0; m < 4; m++) ROWS[m] = clampJ(j + m - 1, 0, NK - 1) * NU; }, outOn = u => { const x = clampJ(u, 0, 1) * (NU - 1), i = Math.floor(x); weights(x - i, WX); let o = 0; for (let m = 0; m < 4; m++) for (let n = 0; n < 4; n++) o += TABLE[(ROWS[m] + clampJ(i + n - 1, 0, NU - 1)) * 4] * WY[m] * WX[n]; return o; };
 /* ---- the barrel. The table always holds one 2.2 wave heights deep. `tube` squeezes it: a crumbling wave has hardly any, and the hollow one opens and shuts as the rules say (roofAt) ---- */
 export const KEEP = .2, WHOLE = 5.6;                             // the squeezed stretch begins .2 wave heights behind the break and is 5.6 long
 export const squeeze = (a, k = now.tube) => a > -KEEP ? a : a > -KEEP - WHOLE * k ? -KEEP + (a + KEEP) / k : a + (k - 1) * WHOLE;
@@ -95,14 +98,14 @@ export function wave(s, u, t = now.t, c = curlAt(t)) {
 }
 /** Height of the water at x, for whoever swims, sits or flies there: outside the curl it is a plain function of x */
 export function level(x, s, t = now.t) {
-  const c = curlAt(t);
+  const c = curlAt(t), a = ahead(s, c), h = tall(s, a), X = u => outOn(u) * h + run(u); column(rowOf(squeeze(a)));
   // walk along the skin from the front until it has passed x. In front of the lip the face is met first, which is where a swimmer is
-  let u0 = -.9, a = wave(s, u0, t, c); for (let u = -.88; u < 1.9; u += u > .1 && u < 1 ? .02 : .04) { const b = wave(s, u, t, c); if (b[0] <= x) { let lo = u0, hi = u, m = b; for (let i = 0; i < 12; i++) { const mid = (lo + hi) / 2; m = wave(s, mid, t, c); if (m[0] <= x) hi = mid; else lo = mid; } return {y: m[1], u: hi}; } a = b; u0 = u; } return {y: a[1], u: u0};
+  let u0 = -.9; for (let u = -.88; u < 1.9; u += u > .1 && u < 1 ? .02 : .04) { if (X(u) <= x) { let lo = u0, hi = u, mid = u; for (let i = 0; i < 12; i++) { mid = (lo + hi) / 2; if (X(mid) <= x) hi = mid; else lo = mid; } return {y: wave(s, mid, t, c)[1], u: hi}; } u0 = u; } return {y: wave(s, u0, t, c)[1], u: u0};
 }
 /** the same from behind: the last place of the skin that lies at x. For whoever has just gone over the top */
 export function behind(x, s, t = now.t) {
-  const c = curlAt(t); let u0 = 1.9, a = wave(s, u0, t, c); if (a[0] >= x) return {y: a[1], u: u0};
-  for (let u = 1.86; u > -.9; u -= u < 1.02 ? .02 : .04) { const b = wave(s, u, t, c); if (b[0] >= x) { let lo = u, hi = u0, m = b; for (let i = 0; i < 12; i++) { const mid = (lo + hi) / 2; m = wave(s, mid, t, c); if (m[0] >= x) lo = mid; else hi = mid; } return {y: m[1], u: lo}; } u0 = u; } return level(x, s, t);
+  const c = curlAt(t), a = ahead(s, c), h = tall(s, a), X = u => outOn(u) * h + run(u); column(rowOf(squeeze(a))); let u0 = 1.9; if (X(u0) >= x) return {y: wave(s, u0, t, c)[1], u: u0};
+  for (let u = 1.86; u > -.9; u -= u < 1.02 ? .02 : .04) { if (X(u) >= x) { let lo = u, hi = u0, mid = u; for (let i = 0; i < 12; i++) { mid = (lo + hi) / 2; if (X(mid) >= x) lo = mid; else hi = mid; } return {y: wave(s, mid, t, c)[1], u: lo}; } u0 = u; } return level(x, s, t);
 }
 /** place on the profile for the rider of the rules: p meters ahead of the curl, h on the face (1 the lip, 0 its foot, `wall` meters below it along the water) */
 export function uAt(p, h, wall) {

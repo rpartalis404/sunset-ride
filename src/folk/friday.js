@@ -17,13 +17,14 @@ export function settleFriday(S, folk, world, trail) {
   const shines = team => { for (const p of team) if (p.high === 'lantern') p.lamp = p; for (const p of team) if (!p.lamp) { let far = 1e9; for (const q of team) if (q.lamp === q && hypot(q.x - p.x, q.z - p.z) < far) { far = hypot(q.x - p.x, q.z - p.z); p.lamp = q; } } return team; };
 
   /* === who stays at home: the everyday walkers and standers of the last kilometer === */
-  const {strolls, glade, P} = trail ?? {}, home = [], known = strolls?.list.length ?? 0;
+  folk.zone = 'park'; const {strolls, glade, P} = trail ?? {}, home = [], known = strolls?.list.length ?? 0;
   if (trail) { for (const g of strolls.list) if (g.s > FROM - 14 && g.s < TO + 14) { home.push(g.p); for (const o of g.others) home.push(o.q); } for (const p of trail.people) if (!p.track && p.low === 'stand' && p !== trail.gardener && p.high !== 'sketch') { const [s, d] = glade.near(p.x, p.z); if (s > FROM && s < TO + 14 && abs(d) < 6) home.push(p); } for (const p of home) p.day = [0, 1, 2, 3]; }
 
   /* === what they wear: outfits of the others, each one at least 88 m from the next like it, and a body that is there already if possible === */
   const out = [], spots = p => { const m = p.park && strolls.list.find(g => g.p === p || g.others.some(o => o.q === p)); if (m) return [P.to(m.s, 0)]; if (!p.track) return [[p.x, p.z]]; const n = p.mid.length / 2; return [0, .17, .33, .5, .67, .83].map(f => { const k = floor(f * n) * 2; return [p.mid[k], p.mid[k + 1]]; }); };
   for (const p of folk.people) if (p.spec.list && !home.includes(p)) { const c = p.free && folk.crossings.find(c => c.team.includes(p)); out.push([p.spec.list + p.spec.no, c ? [[c.x0, c.z0]] : spots(p)]); }
-  const wear = (kind, grip, [x, z], not = []) => { const list = OUTFITS[kind]; let best = 0, most = -1e9; for (let k = 0; k < list.length; k++) { const id = kind + k; let e = 200; for (const [q, L] of out) if (q === id) for (const [u, v] of L) e = min(e, hypot(u - x, v - z)); const {turn: _, list: __, no, ...look} = S.wear(kind, k, {grip}), good = e + (folk.bodies.has(JSON.stringify(look)) ? 45 : 0) - (e < 88 ? 400 : 0) - (not.some(q => q[0] === look.top[0] || q[1] === look.top[1]) ? 60 : 0) + 6 * rnd(turn * 31 + k); if (good > most) { most = good; best = k; } } turn++; out.push([kind + best, [[x, z]]]); return S.wear(kind, best, {grip}); };
+  const looks = new Map(), look0 = (kind, k, grip) => { const id = kind + k + grip; let q = looks.get(id); if (!q) { const {turn: _, list: __, no, ...look} = S.wear(kind, k, {grip}); looks.set(id, q = {look, key: JSON.stringify(look)}); } return q; };
+  const wear = (kind, grip, [x, z], not = []) => { const list = OUTFITS[kind]; let best = 0, most = -1e9; for (let k = 0; k < list.length; k++) { const id = kind + k; let e = 200; for (const [q, L] of out) if (q === id) for (const [u, v] of L) e = min(e, hypot(u - x, v - z)); const {look, key} = look0(kind, k, grip), good = e + (folk.bodies.has(key) ? 45 : 0) - (e < 88 ? 400 : 0) - (not.some(q => q[0] === look.top[0] || q[1] === look.top[1]) ? 60 : 0) + 6 * rnd(turn * 31 + k); if (good > most) { most = good; best = k; } } turn++; out.push([kind + best, [[x, z]]]); return S.wear(kind, best, {grip}); };
   const G1 = [0, 1], GB = [1, 1], NO = [0, 0], hand = side => side > 0 ? GB : G1;
 
   if (trail) {
@@ -46,7 +47,7 @@ export function settleFriday(S, folk, world, trail) {
     const there = L => shines(L.map(([kind, deg, r, o = {}]) => { const a = deg * PI / 180, x = PAVILION.x + sin(a) * r, z = PAVILION.z - cos(a) * r, k = kind.toLowerCase(), {props = [], ...q} = held(o.side ?? -1, {out: .3, lift: .6, kindly: 1, ...(k === 'k' ? {holds2: true} : {}), ...o}), p = folk.add(wear({g: 'grown', o: 'old', k: 'kid'}[k], k === 'k' || o.side > 0 ? GB : G1, [x, z]), {low: 'stand', v: rnd(deg), ...q}, props); return folk.place(p, x, z, atan2(PAVILION.x - x, -(PAVILION.z - z)) + (o.turn ?? 0), P.ground); }));
     there([['G', 262, 7.4], ['K', 254, 7.0]]); there([['G', 292, 8.2, {turn: .3}]]); there([['O', 226, 7.8]]); there([['G', 318, 8.8, {side: 1, turn: -.2}], ['K', 325, 8.4]]);
   }
-  const trailers = folk.people.slice(people0), street0 = folk.people.length;
+  folk.zone = 'street'; const trailers = folk.people.slice(people0), street0 = folk.people.length;
 
   /* === the street: families on the sidewalks, now right, now left (node src/folk/check.mjs --groups finds room for them). A capital letter holds a lantern: g grown, o old, k a child. They look at the road, a little toward whoever comes down it === */
   const FREE = ['crossed', 'pockets', 'hips', 'easy'], EASY = ['easy', 'hips', 'pockets'], group = (road, u, v, kinds, along = 0) => {
@@ -59,8 +60,8 @@ export function settleFriday(S, folk, world, trail) {
   for (const [a, v, who] of [[996.5, 9.6, 'gK'], [1037.5, -9.7, 'Go'], [1085.5, -11.5, 'G'], [1143.5, 9.6, 'gKK'], [1227.6, -9.7, 'GK'], [1237.6, 9.5, 'KgK'], [1314.6, 10.9, 'gG'], [1343.7, -9.8, 'gK'], [1414.7, -9.8, 'oG'], [1455.7, 9.5, 'KgG'], [1496.8, 9.5, 'Go'], [1529.9, -9.6, 'gKK']]) group(Ju, a, v, who);
 
   /* === and the neighbors who walk there every evening: every second one with empty hands carries a lantern === */
-  let count = 0; const carry = p => { const {props, ...q} = tall(-1, {out: .7}), now = {first: folk.body({...p.spec, grip: G1}).first, things: [...p.things, folk.solid(props[0])], ...q}, was = {}; for (const k in now) was[k] = p[k]; p.lights = now; folk.daily.push(day => { Object.assign(p, day === FRIDAY ? now : was); p.lamp = day === FRIDAY ? p : null; }); };
-  for (const p of folk.people.slice(0, people0)) if (!(p.park || p.trail || p.free || !p.track || p.low !== 'walk' || p.things.length || p.leash || p.leads || p.lamp) && /^(swing|pockets|easy)$/.test(p.high) && westOf(p.mid[0], p.mid[1]) > -1204 && count++ % 2 === 0) carry(p);
+  let count = 0; const carry = p => { const {props, ...q} = tall(-1, {out: .7}), now = {body: folk.body({...p.spec, grip: G1}), first: 0, things: [...p.things, folk.solid(props[0])], ...q}, was = {}; for (const k in now) was[k] = p[k]; p.lights = now; p.everyday = was; folk.daily.push(day => { Object.assign(p, day === FRIDAY ? now : was); p.lamp = day === FRIDAY ? p : null; }); };
+  for (const p of folk.people.slice(0, people0)) if (!(p.out || p.park || p.trail || p.free || !p.track || p.low !== 'walk' || p.things.length || p.leash || p.leads || p.lamp) && /^(swing|pockets|easy)$/.test(p.high) && westOf(p.mid[0], p.mid[1]) > -1204 && count++ % 2 === 0) carry(p);
 
   /* === the marks of the evening === */
   for (const p of trailers) { p.park = true; trail.people.push(p); } const only = folk.people.slice(people0); for (const p of only) p.day = FRIDAY;

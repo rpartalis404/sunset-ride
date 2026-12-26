@@ -10,6 +10,7 @@ import {scene, sunU, sunC, dayC, nightU, toView, fogMix} from '../shared/sky.js'
 import {noi} from '../shared/noise.js';
 import {CORNERS, JN, triangles} from './body.js';
 import {lit, listed, send} from './lights.js';
+import {LIGHT} from '../shared/device.js';
 export const COLS = JN * 3 + 2, QUADS = 96;   // QUADS: the things are cut into helpings of 96 four-cornered pieces
 const WIDE = 1024;   // corners in one line of the picture of shapes
 
@@ -25,9 +26,9 @@ class Pool {
 }
 export class Living {
   constructor(shapes, rows, {near = 40, far = 60, things = 160, plain = 0, dark = 0} = {}, base = null) {
-    const high = Math.ceil(shapes.n / WIDE), data = new Float32Array(WIDE * 2 * high * 4); data.set(shapes.a.subarray(0, Math.min(shapes.n * 8, data.length)));
+    const high = Math.ceil(shapes.n / WIDE), data = shapes.a.length === WIDE * 2 * high * 4 ? shapes.a : new Float32Array(WIDE * 2 * high * 4); if (data !== shapes.a) data.set(shapes.a.subarray(0, Math.min(shapes.n * 8, data.length)));
     this.rows = rows; this.joints = new Float32Array(COLS * rows * 4); this.jointT = picture(this.joints, COLS, rows); if (base) { this.shapeT = base.shapeT; Object.assign(this.shapeT.image, {data, width: WIDE * 2, height: high}); this.shapeT.needsUpdate = true; } else this.shapeT = picture(data, WIDE * 2, high); this.warm = 90;   // the first pictures always draw one of each, so that every program is built before the ride
-    const mat = this.material = cloth(this.shapeT, this.jointT), quads = []; for (let i = 0; i < QUADS; i++) quads.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+    const mat = this.material = (LIGHT ? simple : cloth)(this.shapeT, this.jointT), quads = []; for (let i = 0; i < QUADS; i++) quads.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
     this.near = new Pool('people', triangles(false), CORNERS, near, mat); this.far = new Pool('people far', triangles(true), CORNERS, far, mat, true); this.things = new Pool('dogs, birds and things', quads, QUADS * 4, things, mat); this.pools = [this.near, this.far, this.things];
     if (plain) { this.plain = new Pool('people afar', triangles(2), CORNERS, plain, mat, true); this.dark = new Pool('people, only their shadows', triangles(2), CORNERS, dark, mat, true); for (const p of [this.near, this.far, this.plain]) p.mesh.castShadow = false; this.dark.mesh.layers.set(2); this.pools.push(this.plain, this.dark); }   // layer 2: only the sun sees it (shared/picture.js)
   }
@@ -39,6 +40,21 @@ export class Living {
 const edge = d => clamp(d.div(d.fwidth().max(1e-5)).add(.5), 0, 1), spot = (a, b) => a.mul(a).add(b.mul(b)).negate().exp();
 /** push the normal by a height in meters */
 const bumped = (h, n) => { const px = positionView.dFdx(), py = positionView.dFdy(), a = py.cross(n), b = n.cross(px), d = px.dot(a); return d.abs().mul(n).sub(d.sign().mul(h.dFdx().mul(a).add(h.dFdy().mul(b)))).normalize(); };
+/** the light version: the same bodies and joints, but a short program, because a phone translates every one of them when it comes for the first time. Colors as they are, a face with eyes and a mouth, a pale sole, a little light at the edges; no patterns, no folds, no lanterns */
+function simple(shapeT, jointT) {
+  const m = new THREE.MeshStandardNodeMaterial({side: THREE.DoubleSide}), who = attribute('who', 'vec2'), id = int(vertexIndex).add(int(who.y)).toVar(), row = int(who.x), at = ivec2(id.mod(int(WIDE)).mul(2), id.div(int(WIDE))).toVar();
+  const A = textureLoad(shapeT, at).toVar(), B = textureLoad(shapeT, at.add(ivec2(1, 0))).toVar(), bits = uint(B.x).toVar(), cut = (x, from, mask) => float(x.shiftRight(uint(from)).bitAnd(uint(mask))), j0 = int(bits.bitAnd(uint(63))).mul(3).toVar(), j1 = int(bits.shiftRight(uint(6)).bitAnd(uint(63))).mul(3).toVar(), share = cut(bits, 12, 255).div(255).toVar(), J = k => mix(textureLoad(jointT, ivec2(j0.add(k), row)), textureLoad(jointT, ivec2(j1.add(k), row)), share).toVar(), r0 = J(0), r1 = J(1), r2 = J(2), p = vec4(A.xyz, 1).toVar();
+  const o = uint(A.w).toVar(), ox = cut(o, 0, 4095).div(2047.5).sub(1).toVar(), oy = cut(o, 12, 4095).div(2047.5).sub(1).toVar(), oz = float(1).sub(abs(ox)).sub(abs(oy)).toVar(), ot = max(oz.negate(), 0).toVar(), n = vec3(ox.sub(select(ox.greaterThanEqual(0), ot, ot.negate())), oy.sub(select(oy.greaterThanEqual(0), ot, ot.negate())), oz).toVar();
+  m.positionNode = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
+  const cb = uint(B.y).toVar(), mb = uint(B.z).toVar(), ub = uint(B.w).toVar(), flat = x => varying(x).setInterpolation(THREE.InterpolationSamplingType.FLAT, THREE.InterpolationSamplingMode.FIRST), root = vec3(cut(cb, 0, 255), cut(cb, 8, 255), cut(cb, 16, 255)).div(255), tint = root.mul(root).mul(cut(mb, 18, 63).div(63).mul(.72).oneMinus());
+  const N = varying(vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n))), c0 = varying(tint), uv = varying(vec2(cut(ub, 0, 4095), cut(ub, 12, 4095)).div(1000).sub(2.047)), how = varying(vec2(cut(mb, 6, 63), cut(mb, 12, 63)).div(63)), look = flat(cut(bits, 20, 15)), own = flat(textureLoad(jointT, ivec2(int(JN * 3), row)));
+  const n0 = toView(N).mul(select(frontFacing, 1, -1)).normalize().toVar(), u = uv.x, v = uv.y, x = abs(u), X = x.sub(.0365), face = step(abs(look.sub(7)), .4), soft = d => smoothstep(-.0006, .0006, d);
+  // the face, painted in head space as in the long program: white, iris, lid, brow, mouth
+  const eye = float(1).sub(vec2(X.div(.0155), v.sub(.003).div(own.x.oneMinus().mul(.0108).max(.0006))).length()).mul(.011), iris = float(.0092).sub(vec2(u.sub(u.sign().mul(.0355)).sub(own.y.mul(.0055)), v.sub(.004)).length()), hb = uint(own.w), hair = vec3(cut(hb, 0, 255), cut(hb, 8, 255), cut(hb, 16, 255)).div(255);
+  let c = mix(c0, vec3(.86, .83, .78), soft(eye).mul(face)); c = mix(c, vec3(.05, .024, .014), soft(iris.min(eye)).mul(face)); c = mix(c, hair.mul(hair).mul(.55), soft(float(.0036).sub(abs(v.sub(.0345).add(X.mul(X).mul(15)))).min(float(.0205).sub(abs(X)))).mul(face)); c = mix(c, vec3(.27, .075, .06), soft(float(.0018).sub(abs(v.add(.057).sub(u.mul(u).mul(own.z.mul(16).add(6))))).min(float(.0195).sub(x))).mul(face));
+  c = mix(c, vec3(.60, .54, .45), step(abs(look.sub(9)), .4).mul(step(v, .027)));
+  m.colorNode = c; m.roughnessNode = how.x.clamp(.3, 1); m.normalNode = n0; const edge2 = n0.dot(positionViewDirection).abs().oneMinus(); m.emissiveNode = c.mul(dayC).mul(edge2.mul(edge2).mul(how.y).mul(.45).add(.10)); return m;
+}
 function cloth(shapeT, jointT) {
   const m = new THREE.MeshStandardNodeMaterial({side: THREE.DoubleSide});
   /* where: the corner, its two joints, the share of each */

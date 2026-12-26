@@ -10,10 +10,12 @@ import {amp, guitar, strap} from '../folk/props.js';
 import {book} from '../folk/gear.js';
 import {group} from './concert.js';
 import {LOVERS, Cast} from './looks.js';
+import {has} from '../shared/device.js';
 import {blanket, picnic, skates, djembe, conga, stump, openCase, balloon, tambourine} from './things.js';
 const {sin, cos, abs, min, max, hypot, atan2, sqrt, exp, floor, round, PI} = Math, TAU = PI * 2, wrap = a => a - TAU * round(a / TAU), G1 = [0, 1], GB = [1, 1];
 
 export function makePeople(world) {
+  if (!has('east')) return null;
   const guests = group(world), S = world.scenesEast ??= new Scenes(guests, world), way = world.east.way, pt = {}, G = (x, z) => world.meadow.ground(x, z), xz = (s, d) => { way.point(s, d, pt); return [pt.x, pt.z]; }, th = s => way.point(s, 0, pt).th, cast = new Cast();
   /** the way as a street of folk/places.js: u its meters, v to the right of the middle */
   const E = {to: xz, th, at: s => s, mid: 0, ground: G}, seen = [], TOWN = [...Array(23).keys()].map(k => S.wear('grown', k)), OLD = [0, 1, 2, 3, 4, 5].map(k => S.wear('old', k)), KIDS = [0, 1, 2, 3, 4, 5].map(k => S.wear('kid', k)), long = q => /poncho|coat|dress/.test(q.top[0]);
@@ -34,6 +36,7 @@ export function makePeople(world) {
     for (const [e, f, high, props] of [[-2.0, 6.1, 'cup', [CUP2]], [-1.1, 5.7, 'crossed', []], [-3.3, 8.3, 'pockets', []]]) stand(town(s + e, f), s + e, f, toward(s + e, f, s, d), high, {low: 'groove', swing: .35, per: 4}, props); }
 
   /* ---- the skaters of the promenade ---- */
+  guests.must = true;
   const C = 1352, R = 4.25, HALF = 3.4, OUT = 4.2, r0 = .75, N = 10, LOOP = 4 * HALF + TAU * r0, W = .52, skaters = [], ring = {s: 0, open: false, turn: 0, beat: 0, was: -1e9}, wheels = [skates(0xd9803a), skates(0x4f9aa8), skates(0xe2d8c0)];
   for (let i = 0; i < N; i++) { const q = cast.pick(LOVERS, C, i * 40, i * 11 + 900, q => /poncho|coat/.test(q.top[0]) || q.skirt > .75 || /floppy|top/.test(q.hat?.[0] ?? '')), high = ['float', 'up', 'float', 'hips', 'claps', 'float', 'easy', 'up', 'float', 'claps'][i], p = guests.add({...q, feet: ['boots', ['white', 'camel', 'black', 'rust'][i % 4]]}, {low: 'skate', high, swing: lerp(.7, 1.15, rnd(i * 7 + 1)), per: i % 3 ? 4 : 2, late: (rnd(i * 5) - .5) * .2, o: rnd(i * 3 + 9) * TAU, kindly: i % 3 === 0 ? 2 : 1, lift: -.4, sees: 24, hails: 12}, [wheels[i % 3]]); p.shows = 60; p.k = {a: i / N * TAU, back: i === 3 || i === 7, side: 0, q: 0, u: 0, v: 0, eu: 0, ev: 0, vu: 0, vv: 0, th: 0, bend: 0, was: false}; guests.place(p, ...xz(C, 0), 0, G); p.each = p => { p.beat = ring.beat; }; skaters.push(p); known(p); }
   /** a place on the ring of one side, q meters along it: first the outer lane, which runs like the circle did there, then back along the inner one */
@@ -48,12 +51,14 @@ export function makePeople(world) {
   guests.others.push(glide); { const [x, z] = xz(C + 1, 8.4), box = guests.beast([amp(new Solid(), 0x6a4a32, 0xb9a06a)], new Float64Array(93), () => { put(0, 0, 0, 0); turn(0, 0, 0, 0); }, {seesRider: false, far: 90}); box.x = x; box.z = z; box.y = G(x, z); box.th = th(C) - PI / 2; stand(town(C + 3, 8), C + 3.2, 7.9, [-.4, -1], 'claps', {low: 'groove', swing: .7, v: 0}); stand(love(C - 3, 8), C - 2.6, 8.0, [.3, -1], 'crossed', {low: 'groove', swing: .4, talks: 1}); for (const [e, d] of [[-9, -8.3], [-7.9, -8.6]]) { const p = stand(love(C + e, d, long), C + e, d, [.5, 1], e < -8 ? 'knees' : 'back', {low: 'sit', seat: .02, v: .3}); } }
 
   /* ---- walkers on the wide promenade, and one with a dog ---- */
+  guests.must = false;
   walk(S.pair(town(1090, 4), town(1090, 4), 'stroll', loop(1066, 1112, 4.2), {start: .3})); walk(S.walk(old(1180, -4), 'old', loop(1160, 1200, -4.3), {start: .2, high: 'back', kindly: 2})); walk(S.walk({...S.wear('run', 1)}, 'jog', loop(1118, 1228, 4.4, .7), {start: .6, kindly: 1})); walk(S.withChild(town(1255, -4), kid(1255, -4), 'stroll', loop(1232, 1276, -4.3, .4), {start: .4})); walk(S.dogWalker({...town(1420, 4), grip: G1}, 'stroll', loop(1396, 1440, 4.2), 0, 2, {start: .3})); walk(S.pair(town(1820, -4), town(1820, -4), 'stroll', loop(1796, 1844, -4.2), {start: .5})); walk(S.walk({...S.wear('run', 0)}, 'jog', loop(1850, 1950, 4.4, .7), {start: .2})); walk(S.walk(town(1900, -4), 'stroll', loop(1880, 1926, -4.3), {start: .7, kindly: 2}));
 
   /* ---- before the Conservatory of Flowers: a picnic on the lawn, two who take a picture ---- */
   { const s = 1522, d = 9.5, a = th(s) - PI / 2 + .3, [x, z] = xz(s, d); guests.still(blanket(G, x, z, a, 2.3, 2.0, 0x8f3f3a, 'check', 3), x, z, 120); { const [X, Z] = xz(s + .1, d - .05); guests.still(picnic(X, G(X, Z) + .02, Z, 1), X, Z, 55); } for (const [e, f, to, low, high, props] of [[-.8, .75, [.7, -1], 'mat', 'cup', [CUP]], [.85, .6, [-.6, -1], 'mat', 'easy', []], [-.75, -.75, [.3, .9], 'sit', 'knees', []]]) stand(town(s + e, d + f, long), s + e, d + f, to, high, {low, seat: .03, v: .3, swing: .1, talks: 1, roam: .8}, props); stand(kid(s + 1.9, d - 1.5), s + 2.3, d - 1.9, [-.5, -1], 'balloon', {kindly: 2, side: 1}, [balloon()]);
     stand(town(1604, 4), 1604, 4.2, toward(1604, 4.2, 1608, -20), 'phone', {v: .2}, [PHONE]); stand(town(1605, 4), 1605.2, 4.4, toward(1605, 4.4, 1600, -20), 'hips', {v: .5, kindly: 2}); walk(S.pair(old(1660, 4), old(1660, 4), 'old', loop(1647, 1676, 4.1, .4), {start: .3, apart: .27})); }
 
+  guests.must = true;
   /* ---- Hippie Hill: they drum here every evening, on the crest to the left of the trail ---- */
   const drummers = [], D = {s: 2092, d: -9.6, beat: 0}; { const RR = 2.05, spots = world.spots, c = xz(D.s, D.d), beat = p => { p.beat = D.beat; }; for (let i = 0; i < 8; i++) { const a = (i + .3) / 8.6 * TAU + .55, ds = cos(a) * RR, dd = sin(a) * RR, s = D.s + ds, d = D.d + dd, q = love(s, d, long), [x, z] = xz(s, d), [dx, dz] = xz(D.s + ds * .82, D.d + dd * .82), y = G(x, z), low = i % 3 === 1, p = stand({...q, grip: [0, 0]}, s, d, [-ds, -dd], 'handdrum', {low: 'sit', seat: .37, drumUp: low ? .20 : .21, hit: [0, .5, 0, 1, .5, 0, 1, .5][i], tempo: [1, 1, 2, 1, 1, .5, 1, 2][i] === 2 ? 1 : 1, swing: lerp(.6, 1.1, rnd(i * 9)), v: .3, tap: .93, roam: .8, each: beat, shows: 50, kindly: 1}); guests.still(stump(x, y, z, .17, .355, i + 2), x, z, 80); guests.still((low ? conga : djembe)(dx + (dx - x) * .1, G(dx, dz) + .02, dz + (dz - z) * .1, [0x7a4a2a, 0x9a3f2a, 0x8a5a34, 0x5f3a24][i % 4]), dx, dz, 80); drummers.push(p); }
     const dance = (q, e, f, high, o = {}) => { const p = stand(q, D.s + e, D.d + f, [-e, -f], high, {low: 'dance', swing: 1.1, wander: .4, each: beat, kindly: 1, roam: .5, ...o}); p.x0 = p.x; p.z0 = p.z; p.th0 = p.th; return p; }; dance(LOVERS[1], 3.6, 3.5, 'float', {spin: .16}); dance(LOVERS[6], -.2, 4.1, 'up', {spin: -.05}); dance(LOVERS[23], -4.4, 1.5, 'tambour', {spin: .08}).things.push(guests.solid(tambourine()));
@@ -61,6 +66,7 @@ export function makePeople(world) {
     const spot = {x: c[0], y: G(...c) + .6, z: c[1], on: true, kind: 'drum circle', v: 0, beat: 0}; spots?.set('drum circle', spot); guests.others.push((dt, w) => { const b = spot.heard; D.beat += dt * (b == null ? 1.86 : spot.rate); if (b != null) { const e = b - D.beat; D.beat += (e - 4 * round(e / 4)) * (1 - exp(-dt * 2)); } spot.beat = D.beat; });   /* the hands follow the drums one hears */ }
 
   /* ---- near the carousel: families ---- */
+  guests.must = false;
   walk(S.withChild(town(2320, -4), kid(2320, -4), 'stroll', loop(2300, 2338, -3.6, .35), {start: .5, wide: .27})); stand(town(2334, -8), 2334, -8.2, [-.6, -1], 'crossed', {talks: 1}); stand(kid(2335, -9), 2335.0, -9.2, [-.5, -1], 'balloon', {side: -1}, [balloon(0xd9a53a)]); stand(kid(2336, -8), 2336.1, -8.6, [-.8, -.6], 'hips', {}); stand(old(2348, 4), 2348, 4.3, [-1, -.5], 'pockets', {kindly: 2});
 
   /* ---- where they sit, dance and stand the tall grass is trodden down ---- */
@@ -70,6 +76,6 @@ export function makePeople(world) {
   world.eastPeople = {skaters, drummers};
   /* ---- who is near the way: the bike keeps clear of the nearest of them by itself ---- */
   const FEW = 22, rules = Array.from({length: FEW}, () => ({s: -999, side: 0, long: .30, wide: .27, high: 1.75, kind: 'person', thin: true, at: 0})); (world.east.moving ??= []).push(...rules); for (const p of seen) { if (p.k) { p.s = -999; p.d = 0; continue; } const q = world.meadow.near(p.x, p.z); p.s = q[0]; p.d = q[1]; p.ways = !!p.track; if (p.ways) { let a = 1e9, b = -1e9; for (let i = 0; i < p.mid.length; i += 8) { const s = world.meadow.near(p.mid[i], p.mid[i + 1])[0]; a = min(a, s); b = max(b, s); } p.from = a; p.to = b; } }
-  guests.others.push((dt, w) => { const s = w.S.s; let k = 0; for (let i = 0; i < seen.length && k < FEW; i++) { const p = seen[i]; if (p.ways) { if (s < p.from - 48 || s > p.to + 6) continue; const q = world.meadow.near(p.x, p.z); p.s = q[0]; p.d = q[1]; } if (!(p.s > s - 4 && p.s < s + 46 && abs(p.d) < 6.4)) continue; const r = rules[k++]; r.s = p.s; r.side = p.d; } for (; k < FEW; k++) rules[k].s = -999; });
+  guests.others.push((dt, w) => { const s = w.S.s; let k = 0; for (let i = 0; i < seen.length && k < FEW; i++) { const p = seen[i]; if (p.out) continue; if (p.ways) { if (s < p.from - 48 || s > p.to + 6) continue; const q = world.meadow.near(p.x, p.z); p.s = q[0]; p.d = q[1]; } if (!(p.s > s - 4 && p.s < s + 46 && abs(p.d) < 6.4)) continue; const r = rules[k++]; r.s = p.s; r.side = p.d; } for (; k < FEW; k++) rules[k].s = -999; });
   return world.concert ? null : {update(dt, told) { guests.update(dt, told); }};
 }

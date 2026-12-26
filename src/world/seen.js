@@ -6,7 +6,7 @@ export const seaLine = {end: 1445, high: [1.2, 5.6], sides: s => s < 48 ? [0, -1
   at: p => { const a = westOf(p.x, p.z), d = northOf(p.x, p.z); return a < 1848 && d < 330 ? Math.min(1444, 3093 - a) : Math.max(0, Math.min(1245, 1445 - d)); },
   point: (s, side, o) => { const wave = s < 1245, d = wave ? 1445 - s : 200 + side, a = wave ? 1848 + 87 * Math.min(1, (d - 200) / 300) + side : 3093 - s; o.x = a * D3[0] + d * N3[0]; o.z = a * D3[1] + d * N3[1]; }};
 /** the name of a mesh in the table: what it is called, where it is and how big */
-export const keyOf = o => { const b = o.userData.ball, g = o.geometry, s = `${o.name}|${Math.round(b.center.x)}|${Math.round(b.center.z)}|${Math.round(b.radius)}|${(o.userData.net ?? g.index ?? g.attributes.position).count}`; let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
+export const keyOf = o => { if (o.userData.key) return o.userData.key; const b = o.userData.ball, g = o.geometry, s = `${o.name}|${Math.round(b.center.x)}|${Math.round(b.center.z)}|${Math.round(b.radius)}|${(o.userData.net ?? g.index ?? g.attributes.position).count}`; let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 /** T: seen.bin {step, places: [{name, rows}], keys, street, park}. Gives (place, meter) => a list with 1 for every mesh of picture.solids worth drawing there, or null */
 export function readSeen(T, solids) {
   const at = new Map(); T.keys.forEach((k, i) => { const l = at.get(k); if (l) l.push(i); else at.set(k, [i]); }); const slot = solids.map(o => o.userData.moves ? null : at.get(keyOf(o)) ?? null), wide = Math.ceil(T.keys.length / 8), now = new Uint8Array(solids.length); let was = '';

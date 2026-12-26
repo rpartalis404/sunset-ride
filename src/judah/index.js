@@ -7,6 +7,7 @@ import * as THREE from 'three/webgpu';
 import {attribute, varying, uv, float, max, exp, length, select, smoothstep, mix, positionLocal, positionWorld, normalWorld, cameraPosition} from 'three/tsl';
 import {D3, N3, W, westOf, northOf, ss, lerp, clamp01, rnd} from '../shared/frame.js';
 import {movingM} from '../shared/paint.js';
+import {LIGHT} from '../shared/device.js';
 import {nightU, fogMix, clearTo} from '../shared/sky.js';
 import {JU, TRACK, BEND, trackAt, standing, narrow, polePairs} from './where.js';
 import {frontsOf} from './shops.js';
@@ -19,7 +20,7 @@ const {min, abs, sqrt, floor, hypot} = Math, GLIDE = .62, OUT = .07, WALL = 1.29
 /* ---------- light: one mesh for lenses, halos, beams in the fog, light on the road, streaks on wet asphalt and rails ---------- */
 // every quad has a kind: 0 a soft ball, 1 a patch that fades to all sides, 2 a lens, 3 a beam from its lower end, 4 light that falls out of windows (over the sill, so brightest a step away from the wall; 4.2 on the side away from the rider), 5 the same out of a door
 export const lightM = () => {
-  const m = new THREE.MeshBasicNodeMaterial({transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide}), t = varying(uv()), kind = varying(attribute('kind', 'float')), tone = varying(attribute('tone', 'vec3').mul(attribute('power', 'float')));
+  const m = new THREE.MeshBasicNodeMaterial({transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: LIGHT}), t = varying(uv()), kind = varying(attribute('kind', 'float')), tone = varying(attribute('tone', 'vec3').mul(attribute('power', 'float')));
   const r = length(t), x = t.x.mul(t.x).oneMinus().max(0), y = t.y.mul(t.y).oneMinus().max(0), up = t.y.mul(.5).add(.5), round = max(r.oneMinus(), 0);
   const ball = round.mul(round).mul(.42).add(exp(r.mul(r).mul(-26)).mul(.75).mul(smoothstep(1, .5, r))), field = x.mul(x).mul(y).mul(y), lens = smoothstep(1, .35, r), beam = x.mul(x).mul(up.oneMinus().max(0).pow(1.7)).mul(float(.16).div(up.add(.16))).mul(smoothstep(0, .03, up)), fall = smoothstep(0, .34, t.x).mul(max(t.x.oneMinus(), 0).pow(1.5)).mul(1.75).mul(smoothstep(1, .86, t.y.abs()));
   m.colorNode = tone.mul(select(kind.lessThan(.5), ball, select(kind.lessThan(1.5), field, select(kind.lessThan(2.5), lens, select(kind.lessThan(3.5), beam, select(kind.lessThan(4.5), fall, max(t.x.oneMinus(), 0).pow(1.6).mul(smoothstep(0, .10, t.x)).mul(y.pow(1.5)))))))).mul(clearTo(.5));
@@ -43,7 +44,7 @@ export class Light {
   band(k, p, ax, ay, az, bx, by, bz, wa, wb, c, near = 0) { if (p < .004) return this.off(k); const ex = bx - ax, ey = by - ay, ez = bz - az, mx = c.x - (ax + bx) / 2, my = c.y - (ay + by) / 2, mz = c.z - (az + bz) / 2; let sx = ey * mz - ez * my, sy = ez * mx - ex * mz, sz = ex * my - ey * mx; const l = hypot(sx, sy, sz) || 1, d = hypot(mx, my, mz) || 1, n = min(near, d * .5) / d; sx /= l; sy /= l; sz /= l; ax += mx * n; ay += my * n; az += mz * n; bx += mx * n; by += my * n; bz += mz * n; this.set(k, p, ax - sx * wa, ay - sy * wa, az - sz * wa, ax + sx * wa, ay + sy * wa, az + sz * wa, bx + sx * wb, by + sy * wb, bz + sz * wb, bx - sx * wb, by - sy * wb, bz - sz * wb); }
 }
 /* ---------- the houses at the ocean front (ocean.js) stand up to 700 m away; from farther off they are boxes like the rest of the city, in the same paint ---------- */
-function oceanAfar(scene) {
+export function oceanAfar(scene) {
   const far = scene.children.filter(o => o.name === 'buildings'), lots = [...ROW.map(o => [o.b, o.a, o.d0, o.d1, o.h, o.c]), ...SECOND]; if (!far.length) return;
   for (const o of far) { const p = o.geometry.attributes.b0, size = o.geometry.attributes.b1; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), a = westOf(x, z), d = northOf(x, z); if (a > 1340 && a < 1544 && d > 262 && d < 612 && lots.some(q => a > q[0] - 1 && a < q[1] + 1 && d > q[2] - .5 && d < q[3] + .5)) size.setXYZ(i, 0, 0, 0); } }   // their own boxes are folded up
   const wide = m => { m.updateMatrixWorld(); return m.geometry.boundingSphere.clone().applyMatrix4(m.matrixWorld).radius; }, end = scene.children.find(o => o.name === 'house parts J11'); if (end) end.userData.max = Math.max(150, 339 - wide(end));   // the last tile of Judah has grown by the corner of the front: it still appears where it always did
@@ -56,7 +57,7 @@ function oceanAfar(scene) {
   });
 }
 export function makeJudah(world) {
-  oceanAfar(world.scene); const afar = makeAfar(world), {land, skate, scene, spots} = world, paint = movingM.clone(); paint.receivedShadowPositionNode = positionWorld.add(normalWorld.mul(.14));   // the low sun runs along the sides: asked right on the metal, its shadow map would draw steps of half a meter
+  oceanAfar(world.scene); const afar = makeAfar(world), {land, skate, scene, spots} = world, paint = LIGHT ? movingM : movingM.clone(); if (!LIGHT) paint.receivedShadowPositionNode = positionWorld.add(normalWorld.mul(.14));   // the low sun runs along the sides: asked right on the metal, its shadow map would draw steps of half a meter
   const built = buildTrain(), times = new Timetable(skate.moving ??= [], skate.pace); for (const o of standing(world.T, world.placed, skate.walls)) skate.moving.push(o);   // the poles, the island, the shelter, benches: nobody rolls through them
   narrow(skate, frontsOf(world.placed), polePairs(world.T, world.placed, skate.walls).filter(q => q.nd > 10).map(q => q.n));   // nor through a shop
   const Y = (a, d) => land.ground(a, JU + d);

@@ -4,7 +4,8 @@
 import * as THREE from 'three/webgpu';
 import {Fn, If, Discard, attribute, vec2, vec3, vec4, float, uniform, varyingProperty, positionLocal, normalLocal, modelWorldMatrix, cameraPosition, cameraViewMatrix, cameraProjectionMatrix, mix, select, smoothstep, exp, floor, max, min, sqrt, uniformArray, dot, normalize, length} from 'three/tsl';
 import {scene, sunU, fogU, fogSee} from '../shared/sky.js';
-import {WET, ripple, rippleAt, ring, columns} from './water.js';
+import {WET, ripple, rippleAt, ring, columns, FLAT} from './water.js';
+import {LIGHT} from '../shared/device.js';
 import {toWave, wave, X3, S3, SEA} from './shape.js';
 const O = uniform(new THREE.Vector3()), N = uniform(new THREE.Vector3(0, 1, 0)), on = uniform(0), sq = x => x.mul(x);
 /* how high the DRAWN water lies around the surfer: 7 x 7 heights, STEP meters apart, across and along the crests. (The sheet of the wave has a corner only every ten meters out here, so it is not quite the sea of the rules) */
@@ -15,7 +16,7 @@ const X = new Float64Array(4), Y = new Float64Array(4), AT = [0, 0], one = new F
 function column(out, x, s, from, k, n) { for (let r = 0; r < 4; r++) { const b = wave(s, from + (k + r) / n); X[r] = b[0]; Y[r] = b[1]; } const up = X[3] > X[0]; for (let i = 0; i < SIDE; i++) { const at = x + (i - HALF) * STEP; let r = 0; while (r < 2 && (up ? at > X[r + 1] : at < X[r + 1])) r++; out[i] = Y[r] + (Y[r + 1] - Y[r]) * (at - X[r]) / ((X[r + 1] - X[r]) || 1); } }
 /** the heights of the sheet beside the place (x, s) of the wave's frame, u: where on the profile it lies */
 function drawn(x, s, u) {
-  const from = u < 0 ? -1 : 1, n = u < 0 ? 16 : 36, k = Math.max(0, Math.min(n - 3, Math.floor((u - from) * n) - 1)), H = heights.array; let a = NaN, b = NaN;
+  const from = u < 0 ? -1 : 1, n = FLAT[u < 0 ? 0 : 1], k = Math.max(0, Math.min(n - 3, Math.floor((u - from) * n) - 1)), H = heights.array; let a = NaN, b = NaN;
   for (let j = 0; j < SIDE; j++) { const at = s + (j - HALF) * STEP; columns(at, AT); if (AT[0] !== a) column(one, x, a = AT[0], from, k, n); if (AT[1] !== b) column(two, x, b = AT[1], from, k, n); const w = (at - a) / ((b - a) || 1); for (let i = 0; i < SIDE; i++) H[j * SIDE + i] = SEA + one[i] + (two[i] - one[i]) * w; }
 }
 /** mirrored: the image in the mirror, else what lies under the surface. Two small programs instead of one large one, and each draws only the side of the skin that one sees (in a mirror the corners run the other way round) */
@@ -43,6 +44,7 @@ function material(mirrored) {
   m.colorNode = look.rgb; m.opacityNode = look.a; return m;
 }
 export function makeSoak(body) {
+  if (LIGHT) return {meshes: [], heights: heights.array, on: 0, update() {}};   // the light version leaves the mirror image and the legs under water out: they are the whole surfer drawn twice more
   const mats = [material(false), material(true)], meshes = [], nets = [body.people.guy.mesh, body.people.girl.mesh, body.board.mesh]; let k = 0;
   for (const mirrored of [1, 0]) for (const of of nets) { const m = new THREE.Mesh(of.geometry, mats[mirrored]); m.name = mirrored ? 'surfer in the mirror' : 'surfer under water'; m.frustumCulled = false; m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; m.renderOrder = mirrored ? -5 : -4; m.userData = {always: true, noAO: true, of}; m.visible = false; scene.add(m); meshes.push(m); }
   return {meshes, heights: heights.array, get on() { return k; },

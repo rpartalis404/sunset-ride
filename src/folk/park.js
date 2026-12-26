@@ -11,6 +11,7 @@ import {GAIT, makeTrack} from './poses.js';
 import {path, along, bikeTalk, CUP, MUG, CUP2, BOARDS, LEASH, CHALK, SKATE} from './places.js';
 import {SHUT, TURNS} from './trail.js';
 import {phone} from './props.js';
+import {LIGHT} from '../shared/device.js';
 import {dogSit, dogRest, G} from './animals.js';
 import {book, pad, thermos, glasses, firstBike, FIRST, rake, disc} from './gear.js';
 const {abs, min, max, floor, round, hypot, atan2, sin, cos, PI} = Math, DEG = PI / 180, SEEN2 = 264 * 264, LEFT = 1, RIGHT = -1, TOWARD = -1, WITH = 1;
@@ -21,7 +22,7 @@ export class Strolls {
   constructor(folk, park, glade) { this.folk = folk; this.glade = glade; this.list = []; this.last = -999; this.way = 0; const P = park.pace, T = this.T = new Float64Array(P.length + 1); for (let s = 0; s < P.length; s++) T[s + 1] = T[s] + 1 / max(4, P[s]); }
   /** team: [the first one, others who walk with him], s: where, dir: WITH = he walks the way of the ride, TOWARD = toward the rider */
   add(team, s, dir) {
-    const p = team[0], n = p.mid.length / 2; for (let k = 1; k < team.length; k++) team[k].boss ??= p; const at = Float32Array.from({length: n}, (_, k) => this.glade.near(p.mid[k * 2], p.mid[k * 2 + 1])[0]), find = dir => { let k0 = 0, best = 1e9; for (let k = 0; k < n; k++) { const way = at[(k + 1) % n] - at[(k + n - 1) % n], off = abs(at[k] - s) + (way * dir > 0 ? 0 : 1e4); if (off < best) { best = off; k0 = k; } } return k0; };
+    if (team[0].out) return team; const p = team[0], n = p.mid.length / 2; for (let k = 1; k < team.length; k++) team[k].boss ??= p; const at = Float32Array.from({length: n}, (_, k) => this.glade.near(p.mid[k * 2], p.mid[k * 2 + 1])[0]), find = dir => { let k0 = 0, best = 1e9; for (let k = 0; k < n; k++) { const way = at[(k + 1) % n] - at[(k + n - 1) % n], off = abs(at[k] - s) + (way * dir > 0 ? 0 : 1e4); if (off < best) { best = off; k0 = k; } } return k0; };
     this.list.push({p, s, dir, down: find(dir), up: find(-dir), k: 0, n, met: false, others: team.slice(1).map(q => { const r = q.mid.length / 2 / n; return {q, r, o: q.q0 - p.q0 * r}; })}); return team;
   }
   update(dt, w) {
@@ -63,7 +64,7 @@ export function settlePark(S, folk, world) {
   const surfer = (side, s, dir, k, o) => walks(side, s, dir, 'surf', 'beach', o, {high: 'board', side: 1}, [BOARDS[k]]);
   // a child on its first bike, both feet pushing; the grown-up walks between it and the rider
   const bike1 = firstBike(), rides = (side, s, dir, o = {}) => { const way = leg(side, s, dir, 'stroll', {two: 1, turn: .6, ...o}), inner = dir * side, a = S.walk(again('grown'), 'stroll', way, {aside: .36 * inner, gaze: .25 * inner, gazeUp: .16, kindly: 2}), n = a.mid.length / 2, kid = again('kid', GB), size = kid.tall * .70, k = 2 * round(way.long / (GAIT.scoot.n[0] * size) / 2), b = S.walk(kid, 'scoot', way, {aside: -.36 * inner, n: k, high: 'firstBike', props: [bike1], pace: a.pace * k / n, kindly: 1}); b.q0 = a.q0 * k / n + .3; const roll = way.long / k / FIRST.r; b.each = p => { p.roll = p.q * roll; }; return meet([a, b], way, dir); };
-  const stands = (spec, s, d, dir, high = 'pockets', pose = {}, props = []) => { const p = folk.add(spec, {low: 'stand', high, v: ((s * 7) % 10) / 10, ...pose}, props), [x, z] = P.to(s, d); folk.place(p, x, z, dir, P.ground); return p; };
+  const stands = (spec, s, d, dir, high = 'pockets', pose = {}, props = []) => { const p = folk.add(spec, {low: 'stand', high, v: ((s * 7) % 10) / 10, ...pose}, props), [x, z] = P.to(s, d); p.wide0 = abs(d); folk.place(p, x, z, dir, P.ground); return p; };
   const talks = (a, b, s, d, turnBy = .3, cups = 0) => S.talk(a, b, P, s, d, {turn: turnBy, cups});
   // two who stand side by side and look the same way, one says something now and then
   const both = (s, d, dir, a = 'grown', b = 'grown', cups = false) => { const p = stands(again(a, cups ? G1 : [0, 0]), s, d, dir + .10, cups ? 'cup' : 'crossed', {talks: 1, gaze: -.22, v: .3}, cups ? [CUP] : []), c = cos(dir), q = sin(dir), x = p.x - c * .78, z = p.z - q * .78, o = folk.add(again(b), {low: 'stand', high: 'pockets', v: .7, gaze: .18, kindly: 2}); folk.place(o, x, z, dir - .06, P.ground); S.talks.push(p); return [p, o]; };
@@ -73,7 +74,7 @@ export function settlePark(S, folk, world) {
   const BENCH = {...BENCHES, 948: [-4.6, 90]};
   const feet = p => { const c = cos(p.th), q = sin(p.th), k = p.D[D.size], h = x => clampTo(P.ground(p.x - c * x * k + q * .47 * k, p.z - q * x * k - c * .47 * k) - p.y, -.22, .26); p.fl = h(.13); p.fr = h(-.12); };
   const sits = (spec, s, x = 0, high = 'thighs', pose = {}, props = []) => {
-    const [d, deg] = BENCH[s], a = th(s, deg), c = cos(a), q = sin(a), [bx, bz] = P.to(s, d), p = folk.add(spec, {low: 'sit', high, real: 1, ...pose}, props), sit = () => { const top = max(P.ground(bx + c * .74, bz + q * .74), P.ground(bx - c * .74, bz - q * .74)) + .468, X = bx - c * x, Z = bz - q * x; p.seat = top - P.ground(X, Z); folk.place(p, X, Z, a, P.ground); feet(p); }; sit(); p.land = sit; return p; };
+    const [d, deg] = BENCH[s], a = th(s, deg), c = cos(a), q = sin(a), [bx, bz] = P.to(s, d), p = folk.add(spec, {low: 'sit', high, real: 1, ...pose}, props), sit = () => { const top = max(P.ground(bx + c * .74, bz + q * .74), P.ground(bx - c * .74, bz - q * .74)) + .468, X = bx - c * x, Z = bz - q * x; p.seat = top - P.ground(X, Z); folk.place(p, X, Z, a, P.ground); feet(p); }; p.wide0 = 4; sit(); p.land = sit; return p; };
   const reads = (s, x, color, kind = 'grown', o = {}) => sits(again(kind, GB, {sits: true}), s, x, 'read', {v: .3, roam: .1, sees: 12, ...o}, [book(color)]);
   const two = (s, a, b, cup) => { const p = sits(again(a, cup ? G1 : [0, 0], {sits: true}), s, .36, cup ? 'sitCup' : 'thighs', {v: .3, talks: 1, gaze: -.3, kindly: 2}, cup ? [cup] : []), q = sits(again(b, [0, 0], {sits: true}), s, -.38, 'thighs', {v: .6, gaze: .25, kindly: 2}); S.talks.push(p); return [p, q]; };
   // two old friends, a steel bottle between them
@@ -134,7 +135,7 @@ export function settlePark(S, folk, world) {
   /* === the ground is as it will stay: everybody's feet look for it again === */
   let done = false; const people = folk.people.slice(people0), beasts = folk.beasts.slice(beasts0); for (const p of people) p.park = true; for (const a of beasts) a.park = true;
   folk.daily.push(() => { if (done) return; done = true;
-    for (const p of people) { if (p.land) { p.land(); continue; } if (!p.track) { folk.place(p, p.x, p.z, p.th, P.ground); continue; } const n = p.mid.length / 2, c = Array.from({length: n}, (_, k) => [p.mid[k * 2], p.mid[k * 2 + 1]]), t = makeTrack(c, (p.low === 'jog' ? .076 : .078) * p.D[D.size], P.ground, p.D[D.size], null); p.track = t.tr; p.mid = t.mid; p.over = t.over; p.y = t.tr[1]; }
-    for (const a of beasts) if (a.way) { const w = a.way.a; for (let i = 0; i < w.length; i += 4) w[i + 1] = P.ground(w[i], w[i + 2]); a.y = w[1]; } else a.y = P.ground(a.x, a.z); });
+    for (const p of people) { if (p.out) continue; if (p.land) { p.land(); continue; } if (!p.track) { folk.place(p, p.x, p.z, p.th, P.ground); continue; } const n = p.mid.length / 2, c = Array.from({length: n}, (_, k) => [p.mid[k * 2], p.mid[k * 2 + 1]]), t = makeTrack(c, (p.low === 'jog' ? .076 : .078) * p.D[D.size], P.ground, p.D[D.size], null); p.track = t.tr; p.mid = t.mid; p.over = t.over; p.y = t.tr[1]; }
+    for (const a of beasts) if (a.out) continue; else if (a.way) { const w = a.way.a, n = w.length >> 2, all = !LIGHT; for (let i = 0; i < n; i += all ? 1 : 4) w[i * 4 + 1] = P.ground(w[i * 4], w[i * 4 + 2]); if (!all) for (let i = 0; i < n; i++) if (i & 3) { const b = i & ~3, c = b + 4 < n ? b + 4 : 0; w[i * 4 + 1] = w[b * 4 + 1] + (w[c * 4 + 1] - w[b * 4 + 1]) * (i & 3) / 4; } a.y = w[1]; } else a.y = P.ground(a.x, a.z); });
   return {P, leg, meet, again, th, to, facing, stands, waits, strolls, glade, people, beasts};   // for friday.js: whoever is put into people and beasts gets his feet on the ground, too
 }

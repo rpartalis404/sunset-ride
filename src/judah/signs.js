@@ -1,11 +1,13 @@
 // EVERY SIGN OF JUDAH STREET in one picture, painted here stroke by stroke when the page loads: boards over the shops, letters on walls and glass, chalk, paper, neon, the train's destination, the murals.
 // The shops are the real ones (data/shops.json by way of real-shops.js and known.js), their names in our own letters: no logo is copied, and the game has nothing to do with the shops. The layout is sign-list.js, the letters are letters.js, the walls are murals.js. shopSigns() gives the one material for all of it, also for the thin mirror of the shop windows.
+import {canvas} from '../shared/paint.js';
+import {LIGHT} from '../shared/device.js';
 import * as THREE from 'three/webgpu';
 import {SHOPS} from './real-shops.js';
 import {signOf, knownOf} from './known.js';
 import {paintings} from './murals.js';
-import {Fn, If, vec3, vec4, float, uv, texture, output, max, abs, dot, normalize, pow, reflect, mix, step, smoothstep, floor, fract, sin, positionWorld, normalWorld, cameraPosition} from 'three/tsl';
-import {skyNow, nightU, fogU, fogSee, clearU, haze, viewDir, dist, sunU, sunC, caught} from '../shared/sky.js';
+import {Fn, If, uniform, length, exp, vec3, vec4, float, uv, texture, output, max, abs, dot, normalize, pow, reflect, mix, step, smoothstep, floor, fract, sin, positionWorld, normalWorld, cameraPosition} from 'three/tsl';
+import {table, skyNow, nightU, fogU, fogSee, clearU, haze, viewDir, dist, sunU, sunC, caught} from '../shared/sky.js';
 import {AT, WIDE, HIGH, LIT0, LIT1} from './sign-list.js';
 import {write, sign, wideOf} from './letters.js';
 const some = i => { let x = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ x >>> 16) >>> 0) / 4294967296; };
@@ -80,10 +82,17 @@ for (const q of SHOPS) { const s = signOf(q), [hand, tall] = HAND[s.hand] ?? HAN
 export function paintSigns(g) { for (const [name, s] of Object.entries(AT)) { const f = P[name]; if (!f) { if (name !== 'glass') console.error('no painter for sign ' + name); continue; } g.save(); g.beginPath(); g.rect(s.x, s.y, s.w, s.h); g.clip(); g.translate(s.x, s.y); f(g, s.w, s.h); g.restore(); if (name.length < 8 && !s.lit && !/[:#\d]/.test(name) && s.w > 300 && name !== 'mural') { g.save(); g.translate(s.x, s.y); g.beginPath(); g.rect(0, 0, s.w, s.h); g.clip(); wear(g, s.w, s.h, s.x + s.y, .35); g.restore(); } } }
 
 let made = null;
+/** the light version: letters in the soft light of the sky, a pane as a glimpse of it, a little fog. Which rows shine and where the panes are: numbers, so that the street names (street/index.js) use the same program */
+export function shortSigns(t, shines = true) {
+  const m = new THREE.MeshBasicNodeMaterial({transparent: true, premultipliedAlpha: true, fog: false}), rows = uniform(new THREE.Vector3(LIT0, LIT1, shines ? 36 : -1));
+  m.outputNode = Fn(() => { const at = uv(), q = texture(t, at).toVar(), up = at.y.oneMinus().mul(HIGH), glass = step(up, rows.z).mul(step(at.x, 130 / WIDE)).toVar(), a = mix(q.a, 0, glass).toVar(); a.add(glass).lessThan(.02).discard(); const N = normalWorld.toVar(), V = normalize(positionWorld.sub(cameraPosition)).toVar(), lit = step(rows.x, up).mul(step(up, rows.y)).mul(step(0, rows.z)), nv = abs(dot(N, V)).oneMinus();
+    const c = q.rgb.mul(mix(table.soft(N).add(sunC.mul(max(dot(N, sunU), 0)).mul(.20)).add(nightU.mul(.13)), vec3(nightU.mul(.75).add(1.0)), lit)).add(table.sky(reflect(V, N)).mul(nv.mul(nv).mul(nv).mul(.55).add(.04)).mul(glass)), fog = exp(length(positionWorld.sub(cameraPosition)).mul(fogU).mul(-.011)).oneMinus(); return vec4(mix(c, table.fog(V).mul(a), fog), a); })(); return m;
+}
 /** the one material of all lettered cards. Signs of the LIT rows shine by themselves; the corner called 'glass' is a shop window's pane: nothing but the sky it mirrors */
 export function shopSigns() {
-  if (made) return made; const cv = document.createElement('canvas'); cv.width = WIDE; cv.height = HIGH; paintSigns(cv.getContext('2d'));
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.premultiplyAlpha = true;   // painted edges keep their own color instead of a dark rim
+  if (made) return made; const cv = canvas(WIDE, HIGH); paintSigns(cv.g);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = LIGHT ? 4 : 8; t.premultiplyAlpha = true;   // painted edges keep their own color instead of a dark rim
+  if (LIGHT) return made = shortSigns(t);
   const m = made = new THREE.MeshStandardNodeMaterial({roughness: .62, transparent: true, premultipliedAlpha: true, fog: false}), at = uv(), q = texture(t, at), c = q.rgb.div(max(q.a, .004)), up = float(1).sub(at.y).mul(HIGH), lit = step(LIT0, up).mul(step(up, LIT1)), glass = step(up, 36).mul(step(at.x, 130 / WIDE));
   m.colorNode = vec4(mix(c, vec3(0), max(glass, lit.mul(.6))), 1); m.emissiveNode = c.mul(lit.mul(nightU.mul(.75).add(.85)).add(nightU.mul(.13))).mul(glass.oneMinus());   // painted boards keep a little light of their own lamps
   m.outputNode = Fn(() => {

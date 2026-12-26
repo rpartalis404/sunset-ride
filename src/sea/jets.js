@@ -2,18 +2,34 @@
 //   const jets = makeJets(water)      jets.follow(ride, S, news)  once a picture, after the rider has been placed      jets.upload()  before every draw
 // A slot is one short moment of throwing: where, how fast, how much. The GPU makes its drops from it by formula, so nothing is moved here and nothing is created while riding.
 import * as THREE from 'three/webgpu';
-import {Fn, float, vec2, vec3, vec4, uv, uniformArray, varyingProperty, instanceIndex, positionGeometry, hash, mix, select, smoothstep, exp, max, min, sin, cos, dot, cross, length, fract} from 'three/tsl';
+import {Fn, attribute, float, vec2, vec3, vec4, uv, uniformArray, varyingProperty, instanceIndex, positionGeometry, hash, mix, select, smoothstep, exp, max, min, sin, cos, dot, cross, length, fract} from 'three/tsl';
 import {U, sunAtG} from './water.js';
 import {now, base, X3, S3, SEA, toWorld} from './shape.js';
 import {clamp01, ss} from '../shared/frame.js';
+import {LIGHT} from '../shared/device.js';
 const {sin: Sin, cos: Cos, abs, hypot, random} = Math, GAP = 1 / 30;
 const KINDS = {   // slots x sprites in each; size in meters young and old; drag and wind like the wave's own spray; row of the sprite picture
   drops: {slots: 40, per: 56, life: 1.0, size: [.07, .20], drag: 1.15, wind: [-.8, -8.2], row: 3, alpha: .9, soft: .08, cap: .05, thin: true},
   sheet: {slots: 20, per: 40, life: .75, size: [.16, .62], drag: 2.0, wind: [-1.0, -4.6], row: 3, alpha: .62, soft: .18, cap: .11, thin: true},
   mist: {slots: 30, per: 44, life: 1.5, size: [.22, 1.5], drag: 1.7, wind: [-1.6, -.5], row: 2, alpha: .20, soft: .6, cap: .20, thin: false}};
+if (LIGHT) { Object.assign(KINDS.drops, {per: 20, size: [.09, .25]}); Object.assign(KINDS.sheet, {per: 13, size: [.2, .75]}); Object.assign(KINDS.mist, {per: 12, size: [.3, 1.7], alpha: .26}); }   // a third of the drops, a little larger
 export function makeJets(water) {
   const sets = {}; let id = 0;
-  for (const name in KINDS) {
+  if (LIGHT) {   // all three kinds in one mesh and one program. Each set keeps its own part of the common lists
+    const names = Object.keys(KINDS), all = names.reduce((s, n) => s + KINDS[n].slots, 0), list = () => uniformArray(Array.from({length: all}, () => new THREE.Vector4(0, -99, 0, -99)), 'vec4'), [P, V, B] = [list(), list(), list()], count = names.reduce((s, n) => s + KINDS[n].slots * KINDS[n].per, 0), who = new Float32Array(count * 2); let from = 0, k = 0;
+    const C = uniformArray(names.flatMap(n => { const o = KINDS[n]; return [[o.life, o.drag, o.alpha, Math.max(o.soft * 1.4, .1) - .2], [...o.wind, ...o.size], [o.row, o.cap, o.thin ? 1 : 0, 0]].map(v => new THREE.Vector4(...v)); }), 'vec4');
+    names.forEach((n, i) => { const o = KINDS[n], part = q => ({array: q.array.slice(from, from + o.slots)}); sets[n] = {o, P: part(P), V: part(V), B: part(B), put: {n: 0, w: Array.from({length: o.slots}, () => ({x: 0, y: -99, z: 0, t: -99, vx: 0, vy: 0, vz: 0, k: 0, bx: 0, by: 0, bz: 0, spread: 1}))}}; for (let s = 0; s < o.slots; s++) for (let j = 0; j < o.per; j++) { who[k++] = from + s; who[k++] = i * 3; } from += o.slots; });
+    const quad = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = quad.index; g.setAttribute('position', quad.attributes.position); g.setAttribute('uv', quad.attributes.uv); g.setAttribute('who', new THREE.InstancedBufferAttribute(who, 2)); g.instanceCount = count;
+    const mat = new THREE.MeshBasicNodeMaterial({transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false}), v = n => varyingProperty('vec4', 'j' + n + 'All'), vA = v('Age'), vS = v('Sun'), vU = v('Up'), vT = v('Tex');
+    mat.positionNode = Fn(() => {
+      const w = attribute('who', 'vec2'), slot = w.x.toInt().toVar(), i = w.y.toInt().toVar(), [c0, c1, c2] = [0, 1, 2].map(j => C.element(i.add(j)).toVar()), p0 = P.element(slot).toVar(), v0 = V.element(slot).toVar(), b = B.element(slot).toVar(), seed = instanceIndex.mul(16).add(p0.w.mul(977).add(4096).toUint().mul(7919)).toVar(), r = k => hash(seed.add(k)), thin = c2.z;
+      const late = r(0).mul(GAP).toVar(), time = U.T.sub(p0.w).sub(late).toVar(), old = time.div(r(1).mul(.55).add(.6).mul(c0.x)).toVar(), k = v0.w, jit = vec3(r(3), r(4), r(5)).sub(.5).mul(2).toVar(), first = v0.xyz.mul(r(6).mul(.75).add(.5)).add(jit.mul(b.w)).add(b.xyz).toVar(), air = vec3(c1.xy, 0), decay = exp(time.mul(c0.y.negate())).toVar();
+      const p = p0.xyz.add(b.xyz.mul(late)).add(jit.yzx.mul(.06)).add(air.mul(time)).add(first.sub(air).mul(decay.oneMinus()).div(c0.y)).toVar(), vel = air.add(first.sub(air).mul(decay)).toVar(), alive = select(time.greaterThan(0).and(old.lessThan(1)).and(r(13).lessThan(k)), 1, 0).toVar();
+      return water.card({p, vel, old, thin, alive, spin: r(9).mul(6.283).add(old.mul(r(10).sub(.5))).mul(thin.oneMinus()), long: .035, vA, vS, vU, vT}, far => {
+        const close = smoothstep(.35, 1.4, far).toVar(); return {size: min(mix(c1.z, c1.w, old.clamp(0, 1).pow(.7)).mul(r(7).mul(.9).add(.55)), far.mul(c2.y)).mul(alive).mul(close.mul(.5).add(.5)), alpha: smoothstep(0, .08, old).mul(smoothstep(1, .45, old)).mul(c0.z).mul(r(8).mul(.5).add(.5)).mul(close).mul(min(1, k.mul(.6).add(.5))), lit: float(.12), soft: c0.w, tex: vec2(r(11).mul(4).floor(), c2.x)}; });
+    })();
+    water.paintAll(mat, {vA, vS, vU, vT}); const m = new THREE.Mesh(g, mat); m.name = 'jets'; m.renderOrder = 9; m.frustumCulled = false; m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; m.userData = {noAO: true, always: true}; m.visible = false; water.meshes.push(m); water.meshes[0].parent.add(m);
+  } else for (const name in KINDS) {
     const o = KINDS[name], arr = () => uniformArray(Array.from({length: o.slots}, () => new THREE.Vector4(0, -99, 0, -99)), 'vec4'), P = arr(), V = arr(), B = arr(), put = {n: 0, w: Array.from({length: o.slots}, () => ({x: 0, y: -99, z: 0, t: -99, vx: 0, vy: 0, vz: 0, k: 0, bx: 0, by: 0, bz: 0, spread: 1}))}; sets[name] = {o, P, V, B, put};
     const quad = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = quad.index; g.attributes = quad.attributes; g.instanceCount = o.slots * o.per;
     const mat = new THREE.MeshBasicNodeMaterial({transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false}), v = (type, n) => varyingProperty(type, 'j' + n + id), vA = v('vec4', 'Age'), vS = v('vec3', 'Sun'), vU = v('vec3', 'Up'), vT = v('vec2', 'Tex');

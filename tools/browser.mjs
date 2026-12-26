@@ -22,10 +22,12 @@ async function take(lock, note) {
   if (pid ? !alive(pid) : age > 5000) await unlink(lock).catch(() => {});   // its owner is gone
   return false;
 }
+/** nobody has touched this Mac for ten minutes: then a third page may run whatever it does */
+const nobody = () => new Promise(r => execFile('/usr/sbin/ioreg', ['-c', 'IOHIDSystem', '-d', '4'], (e, out) => r(+(/"HIDIdleTime" = (\d+)/.exec(out ?? '')?.[1] ?? 0) / 6e10 > 10)));
 async function takeTurn(alone, limit = 40 * 60e3) {
   for (const t0 = Date.now(); ;) {
     if (alone) { if (held.includes(LOCKS[0]) || await take(LOCKS[0], ' alone')) if (held.includes(LOCKS[1]) || await take(LOCKS[1], ' alone')) if (await take(LOCKS[2], ' alone')) return; }
-    else { if (await take(LOCKS[0], '')) return; const first = await readFile(LOCKS[0], 'utf8').catch(() => ''); if (first && !/alone/.test(first)) { const free = await spare(), calm = loadavg()[0] < 30;   /* the person this Mac belongs to is working on it: a second page only while there is really room */ if (calm && (free > 42 && await take(LOCKS[1], '') || free > 46 && await sounds() && await take(LOCKS[2], ''))) return; } }
+    else { if (await take(LOCKS[0], '')) return; const first = await readFile(LOCKS[0], 'utf8').catch(() => ''); if (first && !/alone/.test(first)) { const free = await spare(), calm = loadavg()[0] < 30;   /* the person this Mac belongs to is working on it: a second page only while there is really room */ if (calm && (free > 42 && await take(LOCKS[1], '') || free > 40 && (await sounds() || await nobody()) && await take(LOCKS[2], ''))) return; } }
     if (Date.now() - t0 > limit) throw new Error('waited forty minutes for the browser; held by process ' + await readFile(LOCKS[0], 'utf8').catch(() => '?'));
     await wait(500 + Math.random() * 400);
   }

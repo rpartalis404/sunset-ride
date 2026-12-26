@@ -1,4 +1,4 @@
-// Keyboard and controller. Rides ask `keys.input()` once per step and get {lean, sink, more, less, trick}. Everything else (Enter, F, M, T, Esc ...) arrives as an action, once per press.
+// Keyboard, controller and fingers (touch.js). Rides ask `keys.input()` once per step and get {lean, sink, more, less, trick}. Everything else (Enter, F, M, T, Esc ...) arrives as an action, once per press.
 // The four trick buttons lie under the left hand for whoever steers with the arrows (Z X C V), and under the right hand for whoever steers with W A S D (J K L I). What they do: rules/tricks.js
 import {seen} from './glyphs.js';
 const RIDE = {KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'more', ArrowUp: 'more', KeyS: 'less', Space: 'sink', ArrowDown: 'sink'}, TRICK = {KeyZ: 0, KeyJ: 0, KeyX: 1, KeyK: 1, KeyC: 2, KeyL: 2, KeyV: 3, KeyI: 3};
@@ -7,7 +7,7 @@ const ACT = {Enter: 'picture', KeyF: 'fog', KeyM: 'music', KeyT: 'tricks', Escap
 const PAD = {sink: 0, trick0: 2, trick1: 1, trick2: 3, trick3: 5, picture: 4, less: 6, more: 7, music: 8, pause: 9, fog: 12, tricks: 13}, MENU = {up: 12, down: 13, left: 14, right: 15};
 export class Keys {
   constructor(onAction = () => {}, onAny = () => {}) {
-    this.down = new Set(); this.act = onAction; this.any = onAny; this.tapMode = false; this.sunk = false; this.pad = {}; this.last = 0; this.trick = -1; this.tapped = -1; this.menu = {}; this.out = {lean: 0, sink: false, more: false, less: false, trick: -1}; this.look = [0, 0];
+    this.down = new Set(); this.act = onAction; this.any = onAny; this.tapMode = false; this.sunk = false; this.pad = {}; this.last = 0; this.trick = -1; this.tapped = -1; this.menu = {}; this.out = {lean: 0, sink: false, more: false, less: false, trick: -1}; this.look = [0, 0]; this.finger = null;
     if (typeof addEventListener === 'undefined') return;
     addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey) return; if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Enter') e.preventDefault(); if (e.repeat) return; this.press(e.code, e); }, {passive: false});
     addEventListener('keyup', e => { if (/^(Meta|OS)/.test(e.code)) return this.clear(); this.release(e.code); });   // macOS hides key releases while Cmd is down
@@ -18,7 +18,7 @@ export class Keys {
     if (ride === 'sink' && this.tapMode) this.sunk = !this.sunk; if (TRICK[code] !== undefined) this.trick = this.tapped = TRICK[code]; if (act) this.act(act, e);
   }
   release(code) { this.down.delete(code); if (TRICK[code] === this.trick) { this.trick = -1; for (const c of this.down) if (TRICK[c] !== undefined) this.trick = TRICK[c]; } }
-  clear() { this.down.clear(); this.sunk = false; this.trick = this.tapped = -1; }
+  clear() { this.down.clear(); this.sunk = false; this.trick = this.tapped = -1; this.finger?.clear(); }
   on(what) { for (const c of this.down) if (RIDE[c] === what) return true; return false; }
   /** once a picture. In a menu (menu = true) the stick and the cross step like the arrow keys */
   poll(menu = false) {
@@ -28,5 +28,5 @@ export class Keys {
   }
   /** eat = false: only looks. Otherwise a quick tap on a trick button is used up by the first step that asks */
   input(eat = true) { const o = this.out, s = this.stick || 0; o.lean = s ? Math.sign(s) * Math.min(1, Math.abs(s) * 1.1) : (this.on('right') ? 1 : 0) - (this.on('left') ? 1 : 0); o.sink = this.tapMode ? this.sunk : this.on('sink') || !!this.pad.sink; o.more = this.on('more') || !!this.pad.more; o.less = this.on('less') || !!this.pad.less;
-    let t = this.trick; if (t < 0) for (let i = 0; i < 4; i++) if (this.pad['trick' + i]) t = i; if (this.tapped >= 0) { t = this.tapped; if (eat) this.tapped = -1; } o.trick = t; return o; }   // a tap shorter than one picture still counts once
+    let t = this.trick; if (t < 0) for (let i = 0; i < 4; i++) if (this.pad['trick' + i]) t = i; if (this.tapped >= 0) { t = this.tapped; if (eat) this.tapped = -1; } o.trick = t; this.finger?.put(o); return o; }   // a tap shorter than one picture still counts once
 }

@@ -16,6 +16,7 @@ import {JUDAH, A43, RA, NINETEENTH} from '../world/land.js';
 import {stalls} from '../shore/highway.js';
 import {carShapes, drawLines, LINES, SHEET, SIZE, TAG} from './carbody.js';
 import {CAR_LINE} from '../rules/cartop.js';
+import {LIGHT} from '../shared/device.js';
 export {LAMPS} from './carbody.js';
 export const PAINT = [0xdedbd4, 0x3d4348, 0x9aa1a5, 0x7b2f2b, 0x35526d, 0x75856f, 0xc3beb2, 0x262b30, 0xb3bec2, 0xe6e2d8, 0x5d7f8c, 0xa98f6c, 0xcfd2d0, 0x51585c];
 const ALIKE = [0, 1, 2, 3, 4, 5, 0, 1, 2, 0, 6, 7, 0, 1], VANS = [5, 10, 4, 3, 11, 10];   // which colors look alike from a few meters; the colors of the vans under their cream roof
@@ -33,8 +34,18 @@ export function carParts() { return parts ??= carShapes().map(s => ({near: solid
 /* ---------- the two materials ---------- */
 /** what paint, chrome and glass mirror: the road, the row of houses across the street, the sky of this moment */
 const around = (R, ahead, soft) => { const flat = length(R.xz).max(1e-4), e = R.y.div(flat), along = dot(R.xz, ahead).div(flat), roof = float(1).sub(along.mul(along)).max(0).mul(.40).add(.02), day = dayC.mul(.5).add(.05); return mix(mix(day.mul(vec3(.20, .185, .20)), day.mul(vec3(.38, .32, .30)), smoothstep(-.16, .02, e)), skyNow(normalize(vec3(R.x, max(R.y, .012), R.z))), smoothstep(roof.sub(soft), roof.add(soft), e)); };
+/** the light version: one short program. Paint with the gaps of its doors, wheels with five openings, lamps; what is smooth mirrors the sky by itself (easylight.js). Panes one looks through and the patch below a car are plain and dark */
+function shortLook(head, tail) {
+  const tone = varying(attribute('tone', 'vec4')), surf = varying(attribute('surf', 'vec4')), drawn = varying(attribute('drawn', 'vec4')), paint = varying(attribute('paintColor', 'vec3')), on = varying(vec2(head, tail)), code = tone.w.add(.02), tag = floor(code).toVar(), is = k => step(abs(tag.sub(k)), .4);
+  const solid = new THREE.MeshStandardNodeMaterial({side: THREE.DoubleSide, metalness: 0}), px = length(fwidth(varying(attribute('position', 'vec3')))), q = abs(texture(lineT, drawn.xy).rgb.sub(.50196)).toVar(), gap = smoothstep(px.mul(.7).add(.0030), .0012, min(min(q.r, q.g), q.b).mul(SHEET.reach * 2.008)).mul(clamp(float(.0050).div(px), 0, 1)), r = length(drawn.zw).toVar(), hole = step(9.5, tag).mul(step(abs(r.sub(.120)), .052)).mul(step(.15, sin(atan(drawn.w, drawn.z).mul(5))));
+  solid.colorNode = mix(tone.rgb, paint, fract(code).sub(.02).mul(2).clamp(0, 1)).mul(gap.mul(.92).oneMinus()).mul(hole.mul(.94).oneMinus()); solid.roughnessNode = surf.x.add(gap).add(hole).clamp(.12, 1);
+  solid.emissiveNode = is(TAG.tail).mul(on.y).mul(vec3(2.2, .14, .04)).add(is(TAG.bowl).mul(on.x).mul(vec3(2.4, 2.0, 1.5)));
+  const glass = new THREE.MeshBasicNodeMaterial({side: THREE.DoubleSide, transparent: true, depthWrite: false, fog: false, forceSinglePass: true}), u = drawn.zw.mul(2).sub(1), isShade = is(TAG.shade); glass.colorNode = mix(vec3(.05, .045, .05), vec3(0), isShade); glass.opacityNode = isShade.mul(smoothstep(1, .22, abs(u.x))).mul(smoothstep(1, .52, abs(u.y))).mul(fogU.mul(-.45).add(.76)).add(is(TAG.pane).mul(.66)).add(is(TAG.lens).mul(.24));
+  const flat = step(abs(floor(attribute('tone', 'vec4').w.add(.02)).sub(TAG.shade)), .4); glass.userData.lay = P => { const t = cameraPosition.sub(P), l = length(t).max(.1); return P.add(t.div(l).mul(l.mul(.004).add(.02).min(.3)).mul(flat)); }; glass.positionNode = glass.userData.lay(positionLocal); return {solid, glass};
+}
 export function carLook({ahead = attribute('ahead', 'vec2'), head = float(0), tail = float(0)} = {}) {
   if (!lineT) { lineT = new THREE.DataTexture(drawLines(LINES), SHEET.wide, SHEET.high); lineT.minFilter = lineT.magFilter = THREE.LinearFilter; lineT.generateMipmaps = false; lineT.needsUpdate = true; }
+  if (LIGHT) return shortLook(head, tail);
   const tone = varying(attribute('tone', 'vec4')), surf = varying(attribute('surf', 'vec4')), drawn = varying(attribute('drawn', 'vec4')), p = varying(attribute('position', 'vec3')), paint = varying(attribute('paintColor', 'vec3')), way = varying(ahead), on = varying(vec2(head, tail)), code = tone.w.add(.02), tag = floor(code), own = fract(code).sub(.02).mul(2).clamp(0, 1), is = k => step(abs(tag.sub(k)), .4);
   const e = cameraPosition.sub(positionWorld), far = length(e), V = e.div(far), N = normalWorld, nv = abs(dot(N, V)), graze = pow(float(1).sub(nv).clamp(0, 1), 5), R = reflect(V.negate(), N);
   // ---- everything one cannot see through
@@ -70,7 +81,7 @@ export function carLook({ahead = attribute('ahead', 'vec2'), head = float(0), ta
 
 /* ---------- the stand-in: a few boxes for each body in one geometry. Every car shows the ones of its own kind and folds the rest away ---------- */
 //           skin: half width, back, front, height of bonnet and tail | house: foot back and front, half width, roof back and front, half width, height | cream upper part
-const FULL = 130;   // up to here every car has its whole shape
+const FULL = LIGHT ? 90 : 130;   // up to here every car has its whole shape
 const PLAIN = [[.80, -1.88, 1.88, .70, .93, -1.80, .98, .73, -1.28, .16, .56, 1.38, 0], [.83, -2.18, 2.18, .76, .89, -2.14, .80, .78, -1.98, .22, .64, 1.42, 0], [.85, -2.10, 2.06, 1.0, 1.05, -2.06, 1.95, .80, -1.96, 1.46, .70, 1.78, 1]];
 function standIn() {
   const L = new Kit(), who = [], o = frame([0, 0, 0], [1, 0, 0], [0, 0, 1]), P = o.P, w1 = [1, 1, 1], gl = [.05, .055, .065], cream = [.66, .60, .49];
@@ -91,6 +102,8 @@ export function carPlain() {
   if (plain) return plain; const m = new THREE.MeshStandardNodeMaterial({roughness: .35, metalness: .1}), who = attribute('who', 'float'), part = varying(fract(who)), own = step(.4, part), pane = step(.15, part).mul(own.oneMinus()), V = normalize(cameraPosition.sub(positionWorld)), R = reflect(V.negate(), normalWorld), F = pow(float(1).sub(abs(dot(normalWorld, V))).clamp(0, 1), 5).mul(.94).add(.06); m.colorNode = varying(attribute('color', 'vec3')).mul(mix(vec3(1), varying(attribute('paintColor', 'vec3')), own)); m.emissiveNode = around(R, varying(attribute('ahead', 'vec2')), float(.10)).mul(F).mul(pane.mul(.75).add(.25));   // the panes mirror what the near ones mirror
    m.positionNode = select(abs(floor(who).sub(attribute('kind', 'float'))).lessThan(.5), positionLocal, vec3(0, -9000, 0)); return plain = {geometry: standIn(), material: m};
 }
+/** the light version draws the stand-ins with the same program as the real cars: their corners carry the same numbers. One shape for each kind */
+let blocks = null; const plainKinds = () => blocks ??= [0, 1, 2].map(k => { const g = standIn(), {position: P, normal: N, color: C, who: H} = g.attributes, o = []; for (let i = 0; i < P.count; i++) { const w = H.getX(i), f = w - Math.floor(w); if (Math.floor(w) !== k) continue; o.push(P.getX(i), P.getY(i), P.getZ(i), N.getX(i), N.getY(i), N.getZ(i), C.getX(i), C.getY(i), C.getZ(i), f > .4 ? TAG.paint + .49 : TAG.plain, f > .4 ? .34 : f > .1 ? .14 : .7, .04, 0, .5, 1000.5 / SHEET.wide, 790.5 / SHEET.high, 0, 0); } return solidOf(new Float32Array(o)); });
 /** the dark patch below a car, drawn by the glass */
 const patch = () => { const o = [], x = 1.14, z = 2.60; for (const [a, b] of [[-1, 1], [1, 1], [1, -1], [-1, -1]]) o.push(a * x, .012, b * z, 0, 1, 0, 0, 0, 0, TAG.shade, 1, 0, 0, .5, 1000.5 / SHEET.wide, 790.5 / SHEET.high, (a + 1) / 2, (b + 1) / 2); return solidOf(new Float32Array(o)); };
 
@@ -107,17 +120,18 @@ function springs(crowd, m, of) {
 }
 
 /** many standing cars. m: 16 numbers each, family: which kind, paint: 3 numbers each. lights: how bright the head lamps burn. shadow: do they throw one */
-export function carCrowd({name, m, family, paint, lights = float(0), shadow = true, far = 520, back = 12, gives = false}) {
+export function carCrowd({name, m, family, paint, lights = float(0), shadow = true, far = LIGHT ? 300 : 520, back = 12, gives = false}) {
   const n = m.length / 16, ahead = new Float32Array(n * 2), kind = Float32Array.from(family); for (let i = 0; i < n; i++) { const l = Math.hypot(m[i * 16 + 8], m[i * 16 + 10]) || 1; ahead[i * 2] = m[i * 16 + 8] / l; ahead[i * 2 + 1] = m[i * 16 + 10] / l; }
-  const {solid, glass} = carLook({head: lights}), P = carParts(), low = carPlain(), extra = {paintColor: [paint, 3], ahead: [ahead, 2]}; if (gives) { solid.positionNode = rocked(positionLocal); glass.positionNode = glass.userData.lay(rocked(positionLocal)); }
-  const near = new Crowd({name, m, family, extra, r: 3, back: 1, levels: [{to: 24, kinds: P.map(q => [{geometry: q.near, material: solid, ao: true}, {geometry: q.glass, material: glass}])}, {from: 24, to: FULL, kinds: P.map(q => ({geometry: q.middle, material: solid}))}]});
+  const {solid, glass} = carLook({head: lights}), P = carParts(), low = LIGHT ? null : carPlain(), extra = {paintColor: [paint, 3], ahead: [ahead, 2]}; if (gives) { solid.positionNode = rocked(positionLocal); glass.positionNode = glass.userData.lay(rocked(positionLocal)); }
+  const near = new Crowd({name, m, family, extra, r: 3, back: 1, levels: [...(LIGHT ? [] : [{to: 24, kinds: P.map(q => [{geometry: q.near, material: solid, ao: true}, {geometry: q.glass, material: glass}])}]), {from: LIGHT ? 0 : 24, to: FULL, kinds: P.map(q => ({geometry: q.middle, material: solid}))}, ...(LIGHT ? [{from: FULL, to: far, kinds: plainKinds().map(geometry => ({geometry, material: solid}))}] : [])]});
+  if (LIGHT) { const rest = new Crowd({name: name + ' far', m, extra, r: 3, back, levels: [{to: 80, kinds: [{geometry: patch(), material: glass}]}, ...(shadow ? [{to: 70, kinds: [{geometry: plainKinds()[1], material: solid, shadow: true}]}] : [])]}); rest.lists[0].meshes[0].renderOrder = -1; if (shadow) for (const M of rest.lists[1].meshes) M.layers.set(2); return {near, rest, update(c, cam) { near.update(c, cam); rest.update(c, cam); }, again() { near.again(); rest.again(); }}; }
   const rest = new Crowd({name: name + ' far', m, extra: {...extra, kind: [kind, 1]}, r: 3, back, levels: [{from: FULL, to: far, kinds: [low]}, {to: 80, kinds: [{geometry: patch(), material: glass}]}, ...(shadow ? [{to: 135, kinds: [{...low, shadow: true}]}] : [])]});
   rest.lists[1].meshes[0].renderOrder = -1; if (shadow) for (const M of rest.lists[2].meshes) M.layers.set(2);   // the shadow throwers are seen by the sun's lamp alone
   return {near, rest, update(c, cam) { near.update(c, cam); rest.update(c, cam); }, again() { near.again(); rest.again(); }};
 }
 
 /* ---------- the parked ones ---------- */
-export function parkedCars(land, course) {
+export function parkedCars(land, course, from = -1e9) {   // from: none east of here (the light version's beach and park see only the last block)
   const m = [], paint = [], family = [], tone = [], cells = new Map(), of = new Map(), pt = {}, X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), M = new THREE.Matrix4(), col = new THREE.Color();
   // which body and which color: mostly wagons and hatchbacks, a van now and then (`vans` of all; where a rider may land on a roof the rules have chosen the body). Never the color of a neighbor
   const near = (x, z) => { const L = [], a = Math.floor(x / 9), b = Math.floor(z / 9); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const k of cells.get((a + i) * 9973 + b + j) ?? []) if (Math.hypot(m[k * 16 + 12] - x, m[k * 16 + 14] - z) < 9) L.push(k); return L; };
@@ -135,5 +149,6 @@ export function parkedCars(land, course) {
   for (const [k, [a, nose]] of [[-1358.85, -1], [-1351.85, -1], [-1348.35, 1]].entries()) { const [x, , z] = W(a, -18.0, 0); put(x, z, N3[0] * nose, N3[1] * nose, (x, z) => land.ground(x * D3[0] + z * D3[1], x * N3[0] + z * N3[1]), k * 37 + 21, .01); }
   // and along the side streets of the upper city
   (course.upper?.roads ?? []).forEach((r, id) => { for (const w of [1, -1]) for (let i = 1; i < r.n - 2; i += 2) { const sd = id * 977 + i * 2 + (w > 0 ? 1 : 0); if (r.d[i] < 15 || rnd(sd) < .52) continue; const dx = r.x[i + 1] - r.x[i], dz = r.z[i + 1] - r.z[i], l = Math.hypot(dx, dz) || 1, fx = dx / l, fz = dz / l, k = w * (r.half - 1.05), sl = (r.y[i + 1] - r.y[i]) / l, x = r.x[i] - fz * k, z = r.z[i] + fx * k; put(x, z, fx * w, fz * w, (px, pz) => r.y[i] - .07 + sl * ((px - r.x[i]) * fx + (pz - r.z[i]) * fz), sd * 5); } });
+  if (from > -1e8) for (let i = family.length - 1; i >= 0; i--) if (m[i * 16 + 12] * D3[0] + m[i * 16 + 14] * D3[1] < from) { m.splice(i * 16, 16); paint.splice(i * 3, 3); family.splice(i, 1); of.clear(); }
   const all = Float32Array.from(m), crowd = carCrowd({name: 'parked cars', m: all, family: Uint8Array.from(family), paint: Float32Array.from(paint), gives: true}), swing = springs(crowd, all, of); course.touch = crowd.touch; picture.before.push((c, cam, t) => { crowd.update(c, cam); swing(t); }); return crowd;
 }

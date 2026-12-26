@@ -8,6 +8,7 @@ import {scene, sunU, sunC, dayC, nightU, toView, dist} from '../shared/sky.js';
 import {mapAt, sunAtPoint} from '../shared/canopy.js';
 import {pastRider, underRider} from '../shared/picture.js';
 import {kitMesh} from '../shared/paint.js';
+import {LIGHT} from '../shared/device.js';
 
 /* ---- still water, as every mirror needs it ---- */
 export const bodyC = dayC.mul(vec3(.030, .040, .026));   // what one sees looking down into it
@@ -23,7 +24,14 @@ export const flipped = (p, plain) => { const {M, E, S} = spotOn(p), deep = flipU
 export const flipLook = p => { const {M, E, S} = spotOn(p), k = glance(normalize(E).y.negate()), n = noi(S.xz.mul(.115).add(vec2(tU.mul(.006), tU.mul(.009)))).g, m = noi(S.xz.mul(.021).add(vec2(tU.mul(.003), 0))).r; return {gap: isFlip.mul(step(float(.735).sub(m.sub(.5).mul(.35)).sub(min(flipU.sub(M.y), 6).mul(.012)), n)).greaterThan(.5), k: mix(float(1), k.mul(.92), isFlip)}; };
 
 /* ---- the one material ---- */
-export const craftM = (() => {
+const plainCraft = () => {   // the light version: every thing keeps its color and gets its grain from one look at the noise; rows for shingles and tiles, moss, torn paint, lamps that glow, sails that let the light through
+  const m = new THREE.MeshStandardNodeMaterial({side: THREE.DoubleSide, roughness: .86}), P4 = attribute('position', 'vec4'), N4 = attribute('normal', 'vec4'), C4 = attribute('color', 'vec4'), al = varying(P4.w.mul(64)), ac = varying(N4.w.mul(4)), col = varying(C4.rgb.mul(C4.rgb).mul(2)), id = varying(C4.a.mul(255 / 28)), k = floor(id.add(.03)), part = max(id.sub(k), 0), isK = n => step(abs(k.sub(n)), .4);
+  const p = positionWorld, q = varying(positionGeometry.xyz.mul(modelScale)), N0 = normalWorldGeometry.mul(faceDirection), cloth = isK(7), paint = isK(5), lamp = isK(9), A = noi(mix(vec2(q.x.add(q.z.mul(.71)), q.y.mul(1.07).add(q.x.mul(.23))).mul(.41), vec2(al.mul(.085), ac.mul(1.35).add(al.mul(.011))), max(isK(4), cloth))), M = mapAt(p.xz), tall = smoothstep(15, 22, p.y).mul(step(p.x, -1440)), lit = sunAtPoint(p, M.r, tall);
+  const rib = abs(fract(al.div(.27)).sub(.5)).mul(2), grain = mix(A.r.mul(.60).add(A.g.sub(.5).mul(.40)).add(.70), A.g.sub(.5).mul(.14).add(1), max(max(isK(1), paint), max(cloth, lamp))).mul(mix(float(1), smoothstep(1.02, .80, fract(p.y.div(.215))).mul(.45).add(.55), isK(3).mul(smoothstep(.75, .22, fwidth(p.y).div(.215))))).mul(mix(float(1), rib.mul(rib).mul(.75).add(.42), isK(6).mul(smoothstep(.5, .15, fwidth(al.div(.27))))));
+  const when = part.mul(3.8), on = lamp.mul(max(step(part, .02), smoothstep(when, when.add(.08), nightU))), c = mix(mix(col.mul(grain), vec3(.060, .085, .024), isK(0).mul(smoothstep(.05, .3, part)).mul(smoothstep(.62, .45, part)).mul(smoothstep(.40, .60, A.g))), vec3(.05), on);
+  m.colorNode = Fn(() => { If(paint.mul(step(.4, part)).mul(step(A.g, .405)).greaterThan(.5), () => { Discard(); }); return c; })(); m.aoNode = mix(float(1), float(.62), M.r.mul(tall.oneMinus())); m.receivedShadowNode = Fn(([s]) => s.mul(lit));
+  m.emissiveNode = vec3(1, .64, .30).mul(c).mul(sunC.r).mul(max(dot(N0.negate(), sunU), 0)).mul(cloth).mul(.62).mul(lit).add(col.mul(on).mul(nightU.mul(.55).add(.62))); return m; };
+export const craftM = LIGHT ? plainCraft() : (() => {
   const m = new THREE.MeshStandardNodeMaterial({side: THREE.DoubleSide}), P4 = attribute('position', 'vec4'), N4 = attribute('normal', 'vec4'), C4 = attribute('color', 'vec4');
   const al = varying(P4.w.mul(64)), ac = varying(N4.w.mul(4)), col = varying(C4.rgb.mul(C4.rgb).mul(2)), id = varying(C4.a.mul(255 / 28)), k = floor(id.add(.03)), part = max(id.sub(k), 0), isK = n => step(abs(k.sub(n)), .4);
   const p = positionWorld, q = varying(positionGeometry.xyz.mul(modelScale)), N0 = normalWorldGeometry.mul(faceDirection).mul(isFlip.mul(-2).add(1)), stone = isK(0), marble = isK(1), concrete = isK(2), shingle = isK(3), wood = isK(4), paint = isK(5), tile = isK(6), cloth = isK(7), metal = isK(8), lamp = isK(9), long = max(wood, cloth);
@@ -57,7 +65,7 @@ export const craftM = (() => {
 export const put = (K, o = {}) => K.empty ? null : kitMesh(K.pack(), {mat: craftM, name: 'park', ...o});
 export const both = (K, o = {}) => [put(K, o), put(K.d, {...o, name: (o.name ?? 'park') + ' small', noAO: true, shadow: false, max: o.fine ?? 90})];
 /** the mirror image of a mesh in water that stands at height y */
-export const mirror = (M, y, max = 170) => { if (!M) return null; const m = M.isInstancedMesh ? null : new THREE.Mesh(M.geometry, M.material); m.name = M.name + ' mirrored'; m.position.copy(M.position); m.quaternion.copy(M.quaternion); m.scale.copy(M.scale); m.matrixAutoUpdate = M.matrixAutoUpdate; m.updateMatrix(); m.castShadow = false; m.receiveShadow = true; m.userData = {flip: y, noAO: true, max}; scene.add(m); return m; };
+export const mirror = (M, y, max = 170) => { if (!M) return null; const m = M.isInstancedMesh ? null : new THREE.Mesh(M.geometry, M.material); m.name = M.name + ' mirrored'; m.position.copy(M.position); m.quaternion.copy(M.quaternion); m.scale.copy(M.scale); m.matrixAutoUpdate = M.matrixAutoUpdate; m.updateMatrix(); m.castShadow = false; m.receiveShadow = true; m.userData = {flip: y, noAO: true, max}; if (!LIGHT) scene.add(m); return m; };   // the light version draws nothing twice
 /** throws a mesh's shadow for another that has finer parts: only the lamp sees it (layer 2, see shared/picture.js). Whoever asks for one switches its .visible */
 export const caster = M => { const m = new THREE.Mesh(M.geometry, M.material); m.name = M.name + ', its shadow'; m.position.copy(M.position); m.quaternion.copy(M.quaternion); m.scale.copy(M.scale); m.matrixAutoUpdate = false; m.updateMatrix(); m.castShadow = true; m.receiveShadow = false; m.layers.set(2); m.userData = {always: true, noAO: true}; scene.add(m); return m; };
 /** plain numbers for things that are drawn many times (shared/crowd.js): the places are real meters */

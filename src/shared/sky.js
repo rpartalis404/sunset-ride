@@ -5,6 +5,8 @@ import * as THREE from 'three/webgpu';
 import {Fn,If,vec2,vec3,vec4,float,uniform,texture,positionWorld,positionLocal,cameraPosition,mix,smoothstep,floor,abs,max,min,length,clamp,exp,pow,dot,normalize,select,output,log2,cameraViewMatrix} from 'three/tsl';
 import {R,lerp,clamp01,ss,D3,N3,pxU} from './base.js';
 import {noiseT,noi,NS} from './noise.js';
+import {LIGHT} from './device.js';
+import {airTable} from './airtable.js';
 
 const C=x=>new THREE.Color(x), sunAt=(az,alt,v=new THREE.Vector3())=>v.set(Math.sin(az*R)*Math.cos(alt*R),Math.sin(alt*R),-Math.cos(az*R)*Math.cos(alt*R));
 // SUN is the disc you see. KEY is the lamp that lights the scene: five degrees further north, so gold rakes along one row of fronts
@@ -43,9 +45,10 @@ const skyDay={is:0,was:0,k:1},lowU=uniform(new THREE.Vector4(.47,.70,.8,0)),high
 const setDay=(i,now=true)=>{if(i===skyDay.is&&skyDay.k===1)return;skyDay.was=skyDay.is;skyDay.is=i;skyDay.k=now?1:0},dayStep=dt=>{if(skyDay.k>=1)return false;skyDay.k=Math.min(1,skyDay.k+dt/.9);return true};
 const both=(a,b,k)=>Array.isArray(a)?a.map((v,i)=>both(v,b[i],k)):a.isColor?a.clone().lerp(b,k):lerp(a,b,k),rowOf=i=>{const b=TABLE[skyDay.is][i];if(skyDay.k>=1)return b;const a=TABLE[skyDay.was][i],k=ss(0,1,skyDay.k);return{...b,to:both(a.to,b.to,k),away:both(a.away,b.away,k),cloud:both(a.cloud,b.cloud,k)}},weekOf=()=>{const b=WEEK[skyDay.is];if(skyDay.k>=1)return b;const a=WEEK[skyDay.was],k=ss(0,1,skyDay.k);return{low:both(a.low,b.low,k),feather:lerp(a.feather,b.feather,k),high:lerp(a.high,b.high,k),fire:lerp(a.fire,b.fire,k),moon:b.moon}};
 // one sky function: the dome, the haze, the glass and the sea all use it, so distance melts into sky without a line
-const skyCol=Fn(([dir])=>{const h=max(dir.y,0).toVar(),toward=pow(clamp(dot(normalize(dir.xz),normalize(sunU.xz)).mul(.5).add(.5),0,1),1.6).toVar(),m=max(dot(dir,sunU),0).toVar();
+// The light version looks it up in a small table instead (airtable.js); the dome itself is always worked out in full
+let table=null;const skyFull=Fn(([dir])=>{const h=max(dir.y,0).toVar(),toward=pow(clamp(dot(normalize(dir.xz),normalize(sunU.xz)).mul(.5).add(.5),0,1),1.6).toVar(),m=max(dot(dir,sunU),0).toVar();
   const ramp=s=>s.reduce((c,x,i)=>i?mix(c,x,smoothstep(E[i-1],E[i],h)):x,s[0]);
-  return mix(ramp(skyU[1]),ramp(skyU[0]),toward).add(haloC.mul(pow(m,9).mul(.18).add(pow(m,60).mul(.62)).add(pow(m,700).mul(1.3))))});
+  return mix(ramp(skyU[1]),ramp(skyU[0]),toward).add(haloC.mul(pow(m,9).mul(.18).add(pow(m,60).mul(.62)).add(pow(m,700).mul(1.3))))}),skyCol=LIGHT?d=>table.sky(d):skyFull;
 
 /* ---------- 2b. FOG [COPY]: one layer with a height, the same from inside, from below and from above. setFog(0 to 1) rolls it in ---------- */
 // How thick the fog is: `low` at the street, `dense` in the deck between about 40 and 200 m, nothing above. Toward the sea the deck lifts and the air below it clears.
@@ -74,15 +77,17 @@ const depthN=(V,L)=>{const da=dot(V.xz,D2).mul(L).toVar(),dy=V.y.mul(L).toVar(),
 // the noise read smoothly (the fraction is eased) and turned by 30 degrees: read plainly, a magnified texture draws faint upright lines into an empty sky
 const soft=(p,l=1)=>{const N=NS/2**l,q=vec2(p.x.mul(.866).sub(p.y.mul(.5)),p.x.mul(.5).add(p.y.mul(.866))).mul(N).add(.5).toVar(),i=floor(q),f=q.sub(i);return texture(noiseT,i.add(f.mul(f).mul(f.mul(-2).add(3))).sub(.5).div(N)).level(l).r};
 // the light inside: no source, cool silver, a warm heart where the sun must be. Near the sea a dark ceiling with a glowing rim
-const fogLight=Fn(([V])=>{const w=dot(V.xz,normalize(sunU.xz)).div(max(length(V.xz),.001)).mul(.5).add(.5),wst=w.mul(w).toVar(),up=max(V.y,0).toVar(),m=max(dot(V,sunU),0).toVar();
+const fogFull=Fn(([V])=>{const w=dot(V.xz,normalize(sunU.xz)).div(max(length(V.xz),.001)).mul(.5).add(.5),wst=w.mul(w).toVar(),up=max(V.y,0).toVar(),m=max(dot(V,sunU),0).toVar();
   const c=mix(mix(fogC[1],fogC[0],wst),fogC[2],smoothstep(0,.6,up)).mul(float(1).sub(smoothstep(0,.6,V.y.negate()).mul(.22))).toVar();
   const sq=x=>{const y=x.toVar();return y.mul(y).toVar()},m8=sq(sq(sq(m))),m32=sq(sq(m8)),m256=sq(sq(sq(m32)));   // powers by squaring: cheaper than three pow()
   c.addAssign(fogC[5].mul(m8.mul(.17).add(m32.mul(.15)).add(m256.mul(.12))).mul(float(1).sub(fogP.y)));
   If(fogP.y.greaterThan(0),()=>{const q=V.xz.div(up.add(.10)),n=soft(vec2(dot(q,D2).mul(.05).add(windU.mul(.0006)),dot(q,N2).mul(.028)),0).mul(.7).add(soft(vec2(dot(q,D2).mul(.16).add(windU.mul(.0012)),dot(q,N2).mul(.09)),0).mul(.3)).toVar();
     const rim=exp(up.mul(-13)).mul(wst).mul(wst);c.assign(mix(c,mix(fogC[3].mul(n.mul(1.3).add(.42)),fogC[4],rim.mul(n.mul(1.5).sub(.15).clamp(0,1))),smoothstep(-.01,.05,V.y).mul(fogP.y)))});
-  return c.mul(float(1).add(fogP.z.mul(up.mul(.5).add(.35))))});
+  return c.mul(float(1).add(fogP.z.mul(up.mul(.5).add(.35))))}),fogLight=LIGHT?d=>table.fog(d):fogFull;
+if(LIGHT)table=airTable({to:skyU[0],away:skyU[1],halo:haloC,sun:sunU,fog:fogC,place:fogP,day:dayC,share:fogU,env:()=>scene.environmentIntensity,fill:()=>fill});
 // from above: where the line of sight meets the rolling top, and which side of each billow faces the sun. The colors are the evening's own clouds
-const fogTop=Fn(([V])=>{const cam=cameraPosition,fall=max(V.y.negate(),.004),over=max(cam.y.sub(topU.y).add(12),6),S=normalize(sunU.xz);
+const fogTop=LIGHT?Fn(([V])=>{const cam=cameraPosition,fall=max(V.y.negate(),.004),over=max(cam.y.sub(topU.y).add(12),6),p=cam.xz.add(V.xz.mul(over.div(fall))).toVar(),q=vec2(dot(p,D2).add(windU.mul(2)),dot(p,N2)),blur=log2(pxU.mul(over).div(fall.mul(fall)).mul(NS/3000).add(1)),n=texture(noiseT,q.div(vec2(1500,2100))).level(blur).r.mul(.66).add(texture(noiseT,q.div(vec2(420,560))).level(blur.add(1.8)).r.mul(.34)),w=dot(V.xz,normalize(sunU.xz)).div(max(length(V.xz),.001)).mul(.5).add(.5),wst=w.mul(w).toVar();
+  const c=mix(mix(cloudU[0],cloudU[1],wst.mul(.6)),mix(cloudU[2],cloudU[3],wst),smoothstep(.36,.62,n));return mix(c,skyCol(vec3(V.x,.01,V.z)).mul(.97),smoothstep(700,9000,length(p.sub(cam.xz))).mul(.85))}):Fn(([V])=>{const cam=cameraPosition,fall=max(V.y.negate(),.004),over=max(cam.y.sub(topU.y).add(12),6),S=normalize(sunU.xz);
   const at=h=>cam.xz.add(V.xz.mul(h.div(fall))),blur=log2(pxU.mul(over).div(fall.mul(fall)).mul(NS/3000).add(1)).toVar(),read=(p,l)=>texture(noiseT,p).level(l).r,hill=q=>{const p=vec2(dot(q,D2).add(windU.mul(2)),dot(q,N2));return read(p.div(vec2(1500,2100)),blur).mul(.66).add(read(p.div(vec2(420,560)),blur.add(1.8)).mul(.34))};
   const n=hill(at(over)).toVar();n.assign(hill(at(over.sub(n.sub(.5).mul(44)))));const p=at(over.sub(n.sub(.5).mul(44))).toVar(),far=length(p.sub(cam.xz)).toVar();
   const lit=smoothstep(0,1,hill(p).sub(hill(p.add(S.mul(90)))).mul(3.6).add(hill(p).sub(.5).mul(.7)).add(.52)).toVar(),w=dot(V.xz,S).div(max(length(V.xz),.001)).mul(.5).add(.5),wst=w.mul(w).toVar();
@@ -93,6 +98,7 @@ const fogSee=Fn(([V,L])=>{const cam=cameraPosition,deep=depthN(V,L).toVar(),o=ve
  If(deep.greaterThan(.002),()=>{   // a tree in the sun above the clouds has no fog in front of it and pays nothing
   // wisps: soft noise read where the line of sight crosses three sheets of air. A wisp passes in front of what is behind it and drifts inland with the wind
   const air=(r,s,lift)=>{const p=cam.add(V.mul(r));return soft(vec2(dot(p.xz,D2).add(windU),dot(p.xz,N2).mul(.6).add(p.y.mul(lift))).div(s)).sub(.5)};
+  if(LIGHT){const n=air(60,150,1.8).mul(smoothstep(35,105,L)).toVar(),c=fogLight(V).mul(max(n,0).mul(.45).add(.985)).toVar();If(fogP.x.greaterThan(0),()=>{c.assign(mix(c,fogTop(V),fogP.x.mul(smoothstep(.06,-.01,V.y))))});o.assign(vec4(c,float(1).sub(exp(deep.mul(max(n.mul(1.8).add(1),.25)).mul(fogP.y.mul(smoothstep(.05,.3,V.y)).mul(3).add(1)).negate()))));return}
   const n1=float(0).toVar(),n2=float(0).toVar(),n3=float(0).toVar();If(L.greaterThan(8),()=>{n1.assign(air(22,64,1.9))});If(L.greaterThan(35),()=>{n2.assign(air(60,150,1.8))});If(L.greaterThan(95),()=>{n3.assign(air(180,420,1.6))});   // near things need no noise at all
   n1.mulAssign(smoothstep(8,40,L));n2.mulAssign(smoothstep(35,105,L));n3.mulAssign(smoothstep(95,280,L));   // each sheet comes in softly, its light too: switched on at 95 m it drew a curved line into the sky above the park
   const wisps=n1.mul(.8).add(n2.mul(1.3)).add(n3.mul(1.2)).add(1);
@@ -123,7 +129,7 @@ scene.fogNode=Fn(()=>{const c=output.rgb.toVar();If(clearU.greaterThan(0),()=>{c
   const s=max(dot(dr,sunU),0),lit=mix(mix(cloudU[0],cloudU[1],s),mix(cloudU[2],cloudU[3],s.mul(s)),smoothstep(.72,.50,puff));   // the thin edges catch the light, the thick middle stays in shade
   const disc=smoothstep(Math.cos(DISC*1.04*R),Math.cos(DISC*.96*R),dot(dr,sunU)).mul(vec3(1,.80,.50)).mul(14);
   // the week's own clouds: feathers far up, and on Wednesday a sheet of small ones that catches fire from below when the sun is gone. The moon, true to its phase
-  const above=Fn(()=>{const c=skyCol(dr).toVar(),hot=mix(cloudU[2],cloudU[3],s.mul(s)).toVar(),cool=mix(cloudU[0],cloudU[1],s).toVar();
+  const above=Fn(()=>{const c=skyFull(dr).toVar(),hot=mix(cloudU[2],cloudU[3],s.mul(s)).toVar(),cool=mix(cloudU[0],cloudU[1],s).toVar();
     If(lowU.w.greaterThan(.01).and(dr.y.greaterThan(.03)),()=>{const u=cu.x.mul(.42).add(cu.y.mul(.91)),v=cu.x.mul(.91).sub(cu.y.mul(.42)),bend=noi(cu.mul(.043)).r.sub(.5).toVar(),long=noi(vec2(u.mul(.016).add(bend.mul(.10)),v.mul(.105).add(bend.mul(.30)))).r,fine=noi(vec2(u.mul(.030).add(bend.mul(.2)),v.mul(.40).add(bend.mul(.8)))).r,thread=noi(vec2(u.mul(.052).add(bend.mul(.35)),v.mul(1.05).add(bend.mul(1.5)))).r,f=smoothstep(.52,.80,long.mul(.70).add(fine.mul(.34)).add(thread.sub(.5).mul(.16))).mul(smoothstep(.30,.66,thread).mul(.55).add(.55)).mul(smoothstep(.04,.20,dr.y)).mul(lowU.w);c.assign(mix(c,mix(cool,hot,.88),f.mul(.72)))});
     If(highU.greaterThan(.01).and(dr.y.greaterThan(.02)),()=>{const big=noi(cu.mul(vec2(.019,.031)).add(.37)).r.toVar(),cell=noi(cu.mul(vec2(.20,.31))).r.mul(.62).add(noi(cu.mul(vec2(.47,.70)).add(.2)).r.mul(.38)).toVar(),body=cell.mul(.66).add(big.mul(.52)).toVar(),f=smoothstep(.50,.72,body).mul(smoothstep(.36,.56,big)).mul(smoothstep(.02,.12,dr.y)).mul(highU);c.assign(mix(c,mix(hot,cool,smoothstep(.62,.86,body).mul(.62)),f.mul(.86)))});
     If(dot(dr,moonU).greaterThan(Math.cos(11*R)),()=>{const k=1/Math.sin(MOON*R),x=dot(dr,moonX).mul(k).toVar(),y=dot(dr,moonY).mul(k).toVar(),r2=x.mul(x).add(y.mul(y)).toVar(),r=pow(r2,.5).toVar(),N=moonX.mul(x).add(moonY.mul(y)).sub(moonU.mul(pow(max(float(1).sub(r2),0),.5))),day=smoothstep(-.05,.22,dot(N,sunU)),seas=smoothstep(.36,.60,noi(vec2(x,y).mul(.050).add(vec2(.31,.62))).r.mul(.7).add(noi(vec2(x,y).mul(.13).add(.4)).r.mul(.3))).mul(.36).add(.64);c.addAssign(moonC.mul(smoothstep(1.05,.93,r).mul(day).mul(seas).add(exp(max(r.sub(1),0).mul(-.62)).mul(.055)).add(exp(max(r.sub(1),0).mul(-.20)).mul(.016))))});
@@ -133,9 +139,9 @@ scene.fogNode=Fn(()=>{const c=output.rgb.toVar();If(clearU.greaterThan(0),()=>{c
   m.colorNode=Fn(()=>{const c=vec3(0).toVar();If(clearU.greaterThan(0),()=>{c.assign(clear)});If(fogU.greaterThan(0),()=>{const V=normalize(positionWorld.sub(cameraPosition)),rag=soft(vec2(dot(V.xz,N2).mul(.9),V.y.mul(3.1).add(windU.mul(.0003))),0),s=fogSee(V,min(min(float(20000),max(topU.y.sub(cameraPosition.y),20).div(max(V.y,.001))),fogP.w.mul(rag.mul(1.1).add(.45)).div(max(dot(V.xz,D2),.0002)))).toVar();
     const coin=smoothstep(Math.cos(DISC*1.05*R),Math.cos(DISC*.93*R),dot(dr,sunU)).mul(fogC[5]).mul(fogCoin);c.assign(mix(mix(s.rgb.mul(1.05),c,clearU),s.rgb.add(coin),s.a))});   // deep inside, thin spots show a little more light, never the black of a sky that was not computed
     return c})();const k=new THREE.Mesh(new THREE.SphereGeometry(9000,48,32),m);k.frustumCulled=false;k.renderOrder=-10;k.name='sky';k.userData={noAO:true,always:true};skyDome=k;scene.add(k)}   // it goes where the camera goes
-const sun=new THREE.DirectionalLight(0xffb468,5.3);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.05;sun.shadow.bias=-.0005;sun.shadow.radius=1.1;scene.add(sun,sun.target);
+const sun=new THREE.DirectionalLight(0xffb468,5.3);sun.castShadow=true;sun.shadow.mapSize.set(LIGHT?1024:2048,LIGHT?1024:2048);sun.shadow.normalBias=.05;sun.shadow.bias=-.0005;sun.shadow.radius=1.1;scene.add(sun,sun.target);
 // bounce light: warm road below, pale haze above. A strong blue here is what turned every shaded house lavender
-const fill=new THREE.HemisphereLight(0xffffff,0xffffff,1);scene.add(fill);
+const fill=new THREE.HemisphereLight(0xffffff,0xffffff,1);if(!LIGHT)scene.add(fill);   // the light version has it in its table
 // the reflection dome is the same sky with most of its color taken out and warm ground below the horizon, for the same reason
 function neutralSky(){const s=new THREE.Scene(),m=new THREE.MeshBasicNodeMaterial({side:THREE.BackSide,fog:false}),dr=normalize(positionLocal),c=mix(skyCol(dr),fogLight(dr),fogU);
   m.colorNode=mix(mix(c,vec3(1.0,.93,.86).mul(dot(c,vec3(.32,.5,.18))),.68),vec3(.34,.25,.19).mul(dayC),smoothstep(.02,-.10,dr.y));s.add(new THREE.Mesh(new THREE.SphereGeometry(100,32,24),m));return s}
@@ -166,4 +172,4 @@ const clearTo=far=>Fn(()=>{const k=float(1).toVar();If(fogU.greaterThan(0),()=>{
 
 // a direction in the world, as materials want their normals
 const toView=N=>normalize(cameraViewMatrix.mul(vec4(N,0)).xyz);
-export {LOOM,loomU,loomK,loomY,level,lifted,setDay,dayStep,skyDay,WEEK,moonU,moonC,skyDome,toView,C,sunAt,DISC,SUN,KEY,sunU,sunC,dayC,haloC,glintC,nightU,skyU,cloudU,EVENING,skyCol,FOG,fogNow,fogDepth,west,fogU,fogMix,fogK,fogP,windU,sunThru,clearU,fogC,D2,N2,soft,fogLight,fogSee,depthN,scene,viewDir,dist,airU,hazeU,hazeTint,offU,woodAir,haze,sun,fill,neutralSky,setEvening,placeFog,skyNow,clearTo};
+export {table,LOOM,loomU,loomK,loomY,level,lifted,setDay,dayStep,skyDay,WEEK,moonU,moonC,skyDome,toView,C,sunAt,DISC,SUN,KEY,sunU,sunC,dayC,haloC,glintC,nightU,skyU,cloudU,EVENING,skyCol,FOG,fogNow,fogDepth,west,fogU,fogMix,fogK,fogP,windU,sunThru,clearU,fogC,D2,N2,soft,fogLight,fogSee,depthN,scene,viewDir,dist,airU,hazeU,hazeTint,offU,woodAir,haze,sun,fill,neutralSky,setEvening,placeFog,skyNow,clearTo};

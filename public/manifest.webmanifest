@@ -1,0 +1,17 @@
+{
+  "name": "Sunset Ride",
+  "short_name": "Sunset Ride",
+  "description": "Skate, surf and bike through the real Outer Sunset, San Francisco, always at sunset or in the fog.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#e9a06a",
+  "theme_color": "#e9a06a",
+  "icons": [
+    {"src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "./icons/mask-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

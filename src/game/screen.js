@@ -11,7 +11,7 @@ export class Screen {
     this.plate = this.crossEl?.querySelector('.sign'); this.tipWords = this.tipEl?.querySelector('span'); this.bar = this.tipEl?.querySelector('.bar'); this.wait = new Progress(); if (this.titleEl) this.titleEl.on_ = true; this.evening_(0);
   }
   /** while the city is put together: the name of the step that is done, or how much of the one that is going on (0 to 1) */
-  loading(name, k) { if (k === undefined) this.wait.at(name); else this.wait.part(name, k); }
+  loading(name, k) { globalThis.__alive?.(); if (k === undefined) this.wait.at(name); else this.wait.part(name, k); }
   /** the painted picture gives way to the living one, and the menu comes up */
   open() { this.wait.done(); this.wordsEl?.classList.remove('loading'); const s = this.stillEl; if (s) { this.stillEl = null; s.style.opacity = 0; setTimeout(() => s.remove(), 1900); } }
   evening_(day) { if (day === this.day) return; const first = this.day < 0, e = this.eveningEl; this.day = day; if (!e) return; if (first) { say(e, EVE[day]); return; } e.style.opacity = 0; clearTimeout(this.later); this.later = setTimeout(() => { say(e, EVE[this.day]); e.style.opacity = 1; }, 220); }

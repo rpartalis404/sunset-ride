@@ -1,6 +1,7 @@
 // EVERY ANIMAL OF THE PARK: bodies bent by joints. All joints of all animals lie in one small picture of numbers (a row for each animal, three points for each joint), so a whole herd is one draw.
 //   const F = new Flesh(); F.on(joint, () => F.net(...)); const mesh = skin(F, rows, {name, shadow});      rows = which animals (0 to ROWS - 1) this mesh draws
 //   pose(row, joint, R (nine numbers, by rows), x, y, z, rest) sets one joint: a corner p of the body goes to R (p - rest) + (x, y, z), in world meters
+import {LIGHT} from '../shared/device.js';
 import * as THREE from 'three/webgpu';
 import {Fn, If, Discard, vec2, vec3, float, int, ivec2, attribute, varying, textureLoad, abs, max, mix, dot, normalize, pow, clamp, smoothstep, positionWorld, positionGeometry, cameraPosition, modelViewProjection} from 'three/tsl';
 import {Craft, nz, sub, crs, len, lerp, rnd, shade} from './craft.js';
@@ -54,7 +55,7 @@ export function skin(F, rows, {name = 'animal', shadow = false, far = false} = {
   M.wear = list => { let same = g.instanceCount === list.length; for (let i = 0; i < list.length; i++) if (who.array[i] !== list[i]) { who.array[i] = list[i]; same = false; } if (!same) { g.instanceCount = list.length; who.needsUpdate = true; } M.visible = list.length > 0; }; M.wear(rows); return M;
 }
 /** the same animals in the mirror of a lake that stands at y */
-export const skinMirror = (M, y) => { const m = new THREE.Mesh(M.geometry, M.material); m.name = M.name + ' mirrored'; m.frustumCulled = false; m.matrixAutoUpdate = false; m.receiveShadow = true; m.userData = {always: true, noAO: true, flip: y}; scene.add(m); return m; };
+export const skinMirror = (M, y) => { const m = new THREE.Mesh(M.geometry, M.material); m.name = M.name + ' mirrored'; m.frustumCulled = false; m.matrixAutoUpdate = false; m.receiveShadow = true; m.userData = {always: true, noAO: true, flip: y}; if (!LIGHT) scene.add(m); return m; };
 /* ---- turning: nine numbers by rows. Heading th: 0 = north, plus = right; an animal is built looking along +z ---- */
 export const turnY = (th, o = []) => { const a = Math.PI - th, c = Math.cos(a), s = Math.sin(a); o[0] = c; o[1] = 0; o[2] = s; o[3] = 0; o[4] = 1; o[5] = 0; o[6] = -s; o[7] = 0; o[8] = c; return o; };
 /** A x (turn about x by a: plus lowers what lies ahead) */

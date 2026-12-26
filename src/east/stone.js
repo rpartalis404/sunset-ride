@@ -1,5 +1,6 @@
 // STONE, GLASS AND METAL FOR THE LARGE BUILDINGS BEYOND THE LAKE: columns, balustrades, mouldings, steps, bronze figures (geometry of park/craft.js), the ride's line as a small helper, and a list that says from which meters of the ride a thing is asked for.
 // THE PLAZA HAS A FRAME OF ITS OWN: its long axis runs from the bandshell to the monument, u meters along it (north-east), v to its right (south-east); zero is the middle of the oval. The real buildings all stand square to it.
+import {LIGHT} from '../shared/device.js';
 import {Craft, STONE, MARBLE, CONCRETE, WOOD, PAINT, CLOTH, METAL, LAMP, frame, rnd, lerp, clamp01, ss, shade, blend, add, sub, nz, crs, len, vn} from '../park/craft.js';
 import {both, put} from '../park/stuff.js';
 import {facing, Kit} from '../shared/kit.js';
@@ -17,7 +18,7 @@ export function eastWay(world) {
 export class Sights {
   constructor() { this.list = []; }
   add(from, to, ...meshes) { for (const m of meshes.flat(3)) if (m) this.list.push({m, from, to}); }
-  show(here, s) { for (const {m, from, to} of this.list) m.userData.off = here && !(s >= from && s <= to); }
+  show(here, s) { for (const {m, from, to} of this.list) m.userData.off = LIGHT ? !here || !(s >= from && s <= to) : here && !(s >= from && s <= to); }
 }
 
 /* ---- mouldings: a profile [[meters out, height], ...] from below, carried around a rectangle [u0, u1, w0, w1]. sides: f front, r right, b back, l left ---- */

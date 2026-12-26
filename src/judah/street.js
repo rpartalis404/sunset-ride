@@ -1,6 +1,6 @@
 // WHAT STANDS ON JUDAH STREET between the rails and the shop doors, and the last step of building the shops. Runs in the street's worker, after the houses and before everything is packed.
 import {W, D3, N3, westOf, northOf, lerp, shade, blend, rnd, hex} from '../shared/frame.js';
-import {Kit, bx, post, at, frame} from '../shared/kit.js';
+import {Kit, bx, post, at, frame, lite} from '../shared/kit.js';
 import {readLots} from '../street/lots.js';
 import {buildHouses} from '../street/houses.js';
 import {closeGap} from '../street/yards.js';
@@ -19,7 +19,10 @@ function cutOut(K, T) {
   if (k < 0) return; const v = n / 3, all = P.length / 3; for (const q of ['p', 'n', 'c', 'm', 'u', 'on']) if (K[q]?.length) { const w = K[q].length / all; K[q].splice(k * w, v * w); }
   const I = []; for (const i of K.i) if (i < k) I.push(i); else if (i >= k + v) I.push(i - v); K.i = I;
 }
+/** the same lots for the light version, which never builds them in the first place */
+export const elsewhere = b => isOcean(b) || b.ca >= 940 && isWhole(b);
 function clear(land, T, kitAt) {
+  if (lite.on) return;
   const all = readLots(T, null); for (const b of all) { if (!isOcean(b) && (b.ca < 940 || !isWhole(b))) continue; const temp = new Kit(); buildHouses(land, [b], () => temp, undefined, all); const K = kitAt(b.ca, b.cd); cutOut(K, temp); cutOut(K.d, temp.d); cutOut(K.halo, temp.halo); cutOut(K.glow, temp.glow); }
 }
 /* ---------- 2. light that lies on the ground ---------- */
@@ -28,14 +31,14 @@ const over = (land, a, d) => { let y = land.ground(a, d); for (const [x, z] of [
 /** a pool of light on the real ground: from the wall outward, half width `hw`, `reach` meters. dim: 0 brightest at the wall, below 0 brightest a step out from it (a sill throws its shadow), 1 nothing.
  * It ends at the edge of the sidewalk, and goes on a little way out on the asphalt, weaker: the curb's face looks away from the lamp and stays dark, or the sidewalk would melt into the road */
 export function pool(land, K, F, u, w0, hw, reach, dim = .42) {
-  const V = K.glow, n = 6, at = (x, v) => { const p = F.P(u + x * hw * (1 + .22 * v), 0, w0 + v * reach); return [westOf(p[0], p[2]), northOf(p[0], p[2])]; }, X = i => lerp(-1, 1, i / n);
+  const V = K.glow, n = lite.on ? 3 : 6, at = (x, v) => { const p = F.P(u + x * hw * (1 + .22 * v), 0, w0 + v * reach); return [westOf(p[0], p[2]), northOf(p[0], p[2])]; }, X = i => lerp(-1, 1, i / n);
   const edge = Array.from({length: n + 1}, (_, i) => { let v = 0; while (v < 1 && land.curb(...at(X(i), v)) < -.03) v += .015; return Math.min(1, v); }), free = edge.some(v => v < .05);
   const lay = (m, from, to, weak) => { const base = V.p.length / 3; for (let j = 0; j <= m; j++) for (let i = 0; i <= n; i++) { const v = lerp(from(i), to(i), j / m), [a, d] = at(X(i), v), y = weak < 1 ? land.ground(a, d) + .026 : over(land, a, d); let x = X(i), z = lerp(dim, 1, v); const r = Math.hypot(x, z), k = weak < 1 && r < 1 ? (1 - Math.sqrt(weak) * (1 - r)) / (r || 1) : 1; V.p.push(...W(a, d, y)); V.u.push(x * k, z * k); } for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const k = base + j * (n + 1) + i; V.i.push(k, k + 1, k + n + 2, k, k + n + 2, k + n + 1); } };
-  if (free) return lay(7, () => 0, () => 1, 1); lay(edge.every(v => v === 1) ? 7 : 5, () => 0, i => edge[i], 1); if (edge.some(v => v < .92)) lay(3, i => Math.min(1, edge[i] + .24 / reach), () => 1, .40);
+  if (free) return lay(lite.on ? 4 : 7, () => 0, () => 1, 1); lay(lite.on ? 4 : edge.every(v => v === 1) ? 7 : 5, () => 0, i => edge[i], 1); if (edge.some(v => v < .92)) lay(3, i => Math.min(1, edge[i] + .24 / reach), () => 1, .40);
 }
 /** a round one below a street lamp */
 export function round(land, K, a, d, r, dim = .62) {
-  const V = K.glow, n = 18, m = 7, base = V.p.length / 3; for (let j = 0; j <= m; j++) for (let i = 0; i <= n; i++) { const t = i / n * 6.2832, q = j / m, x = a + Math.cos(t) * q * r, z = d + Math.sin(t) * q * r, l = lerp(dim, 1, q); V.p.push(...W(x, z, over(land, x, z))); V.u.push(Math.cos(t) * l, Math.sin(t) * l); }
+  const V = K.glow, n = lite.on ? 10 : 18, m = lite.on ? 4 : 7, base = V.p.length / 3; for (let j = 0; j <= m; j++) for (let i = 0; i <= n; i++) { const t = i / n * 6.2832, q = j / m, x = a + Math.cos(t) * q * r, z = d + Math.sin(t) * q * r, l = lerp(dim, 1, q); V.p.push(...W(x, z, over(land, x, z))); V.u.push(Math.cos(t) * l, Math.sin(t) * l); }
   for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const k = base + j * (n + 1) + i; V.i.push(k, k + 1, k + n + 2, k, k + n + 2, k + n + 1); }
 }
 /* ---------- 3. poles, wires, lamps, and the rails of the loop ---------- */
@@ -60,12 +63,14 @@ function wiresAndPoles({land, T, placed, course, kitAt, lamps, wires}) {
 // [side, from, to, meters from the middle of the road, how far it turns back at each end]
 const GAPS = [[1, 1159.6, 1162.0, 11.6, 0, 0], [1, 1264.8, 1268.2, 12.3, 0, 0], [1, 1484.4, 1488.8, 12.3, 0, 0], [-1, 1361.4, 1367.1, 12.5, 0, 0], [-1, 1374.5, 1379.9, 12.5, 0, 0], [-1, 1389.9, 1392.6, 12.5, 0, 0], [-1, 1444.6, 1450.1, 12.7, 0, 0], [-1, 1465.3, 1469.4, 12.7, 0, 0], [-1, 1479.3, 1495.5, 12.6, 0, 0]];
 /* ---------- all of it ---------- */
-export function judahStreet({land, T, placed, course, kitAt: anyKit, lamps, wires}) {
+// the light version's kits as the lists of numbers that hang() reads
+const plainly = ({b: K}) => K.plain ??= {m: Float32Array.from(K.m.a.subarray(0, K.m.length), v => v / 28), p: K.p.a, n: Float32Array.from(K.n.a.subarray(0, K.n.length), v => v / 127), glow: K.glow, halo: K.halo};
+export function judahStreet({land, T, placed, course, kitAt: anyKit, lamps, wires, from = -1e9}) {   // from: nothing east of here is wanted
   const began = new Map(), note = K => { if (!began.has(K)) began.set(K, [K.i.length, K.d.i.length]); return K; }, kitAt = (a, d) => note(anyKit(a, d));   // where this file's own pieces begin in each kit
-  clear(land, T, anyKit); outside.length = 0; raise(land, kitAt, note);
+  clear(land, T, anyKit); outside.length = 0; raise(land, kitAt, note, from);
   for (const q of outside) { const p = q.F.P(q.u, 0, q.w), a = westOf(p[0], p[2]), d = northOf(p[0], p[2]), K = kitAt(a, d); if (q.pool) { const [hw, reach, s] = q.pool; pool(land, K, q.F, q.u, .02, hw, reach + 1.25, lerp(.5, -.16, Math.min(1.2, s))); continue; } const G = frame([p[0], land.ground(a, d), p[2]], q.F.r, q.F.n); q.make(K, G, new Stage(K.d, G, {})); }
   wiresAndPoles({land, T, placed, course, kitAt, lamps, wires}); for (const [s, a0, a1, d, b0, b1] of GAPS) closeGap(kitAt((a0 + a1) / 2, JU + s * d), land, a0, a1, JU + s * d, s, Math.round(a0), b0, b1);
   const all = {land, kitAt, wires, lamps, pool: (K, F, u, w, hw, reach, dim) => pool(land, K, F, u, w, hw, reach, dim), round: (K, a, d, r, dim) => round(land, K, a, JU + d, r, dim)}; island(all); shelter(all); parklet(all); garden(all); lot(all); wallArt(all); loopEnd(all); sidewalks(all); oceanFront(all);
   const low = (x, z) => land.ground(westOf(x, z), northOf(x, z)) + .9; for (const [K, [big, small]] of began) { tidy(K, big, low); tidy(K.d, small, low); }   // no eye on the street is lower than that
-  lamps.hang = hang(land, readLots(T, null), placed, anyKit);   // where paper lanterns can hang this week: the list rides to the page with the lamps
+  lamps.hang = hang(land, readLots(T, null), placed, lite.on ? (a, d) => plainly(anyKit(a, d)) : anyKit);   // where paper lanterns can hang this week: the list rides to the page with the lamps
 }

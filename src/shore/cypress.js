@@ -6,6 +6,7 @@ import {Fn, Discard, vec2, vec3, float, attribute, varying, positionWorld, camer
 import {W, D3, rnd, ss, lerp, clamp01} from '../shared/base.js';
 import {noi} from '../shared/noise.js';
 import {scene, toView} from '../shared/sky.js';
+import {LIGHT} from '../shared/device.js';
 const {sin, cos, min, max, exp, hypot, floor, round} = Math;
 /* ---- the leaves: dark in the depth of a plate, a dull green where the light comes to them; torn edges. tone = light, hue, 1 for a plate that may be torn ---- */
 let leafM = null; const material = () => { if (leafM) return leafM; const m = leafM = new THREE.MeshStandardNodeMaterial({side: THREE.DoubleSide, roughness: .96}), t = varying(attribute('tone', 'vec3')), N = normalize(varying(attribute('normal', 'vec3'))), p = positionWorld, along = p.z.sub(p.x.mul(.35));
@@ -18,7 +19,7 @@ export class Pads {
   constructor() { this.p = []; this.n = []; this.t = []; this.i = []; }
   /** o: the middle in the world; F: the way to the eye, level, [x, z]; rs, ry, rf: half widths to the side, up, toward the eye. lo, hi: how much light reaches its lower and its upper side; hue 0..1; tips: loose sprays; roll: how it hangs */
   pad(o, F, rs, ry, rf, {seed = 1, lo = .12, hi = 1, hue = .3, tips = 5, roll = 0} = {}) {
-    const {p, n, t, i} = this, k0 = p.length / 3, S = [-F[1], F[0]], m = 5, T = [-.55, .16, .80], cr = cos(roll), sr = sin(roll), put = (s0, u0, f, ns0, nu0, nf, tone, solid) => { const s = s0 * cr - u0 * sr, u = s0 * sr + u0 * cr, ns = ns0 * cr - nu0 * sr, nu = ns0 * sr + nu0 * cr; p.push(o[0] + S[0] * s + F[0] * f, o[1] + u, o[2] + S[1] * s + F[1] * f); const x = S[0] * ns + F[0] * nf, z = S[1] * ns + F[1] * nf, l = hypot(x, nu, z) || 1; n.push(x / l, nu / l, z / l); t.push(tone, hue, solid); };
+    if (LIGHT) tips >>= 1; const {p, n, t, i} = this, k0 = p.length / 3, S = [-F[1], F[0]], m = LIGHT ? 4 : 5, T = [-.55, .16, .80], cr = cos(roll), sr = sin(roll), put = (s0, u0, f, ns0, nu0, nf, tone, solid) => { const s = s0 * cr - u0 * sr, u = s0 * sr + u0 * cr, ns = ns0 * cr - nu0 * sr, nu = ns0 * sr + nu0 * cr; p.push(o[0] + S[0] * s + F[0] * f, o[1] + u, o[2] + S[1] * s + F[1] * f); const x = S[0] * ns + F[0] * nf, z = S[1] * ns + F[1] * nf, l = hypot(x, nu, z) || 1; n.push(x / l, nu / l, z / l); t.push(tone, hue, solid); };
     for (let r = 0; r < 3; r++) for (let j = 0; j <= m; j++) { const a = lerp(-1.75, 1.75, j / m), b = T[r], q = .78 + .42 * rnd(seed * 29 + r * 11 + j), cs = cos(b), sn = sin(b); put(sin(a) * cs * rs * q, sn * ry * (r ? q : .85), cos(a) * cs * rf * q, sin(a) * cs * ry / rs, sn + .12, cos(a) * cs * ry / rf, lerp(lo, hi, clamp01((sn + .55) / 1.4)), 1); }
     put((rnd(seed * 7) - .5) * rs * .7, ry * (.90 + .3 * rnd(seed * 3)), -rf * .25, 0, 1, .15, hi, 1);
     for (let r = 0; r < 2; r++) for (let j = 0; j < m; j++) { const k = k0 + r * (m + 1) + j; i.push(k, k + 1, k + m + 2, k, k + m + 2, k + m + 1); } for (let j = 0; j < m; j++) i.push(k0 + 2 * (m + 1) + j, k0 + 2 * (m + 1) + j + 1, k0 + 3 * (m + 1));
@@ -55,7 +56,8 @@ export function high(d, x) {
 }
 export const BELT = {a0: 1470, a1: 1572, d0: 646, d1: 1492};   // inside this box the single trees of the woods make room for it, at sea only
 export function parkEdge(shore) {
-  const F = [D3[0], D3[1]], D0 = 652, D1 = 1486, part = 209, ROWS = [[1560.5, 2.5, 4.3], [1553.5, 3.6, 6.4], [1544.0, 4.6, 8.4], [1530.0, 5.4, 10.0], [1510.0, 6.0, 11.4], [1488.0, 6.4, 12.4]], out = []; let id = 1;
+  const F = [D3[0], D3[1]], D0 = 652, D1 = 1486, part = 209, ROWS = [[1560.5, 2.5, 4.3], [1553.5, 3.6, 6.4], [1544.0, 4.6, 8.4], [1530.0, 5.4, 10.0], [1510.0, 6.0, 11.4], [1488.0, 6.4, 12.4]], out = []; let id = 1; if (LIGHT) for (const R of ROWS) { R[1] *= 1.16; R[2] *= 1.30; }   // the light version: fewer, a little broader
+ 
   for (let D = D0, part0 = 0; D < D1 - 20; D += part, part0++) { const G = new Pads(), end = min(D1, D + part);
     ROWS.forEach(([a0, r0, step], r) => { const x = 1563.5 - a0, before = r ? 1563.5 - ROWS[r - 1][0] : 0;
       for (let d = D + step * rnd(r * 7 + D); d < end; d += step * (.72 + .62 * rnd(id * 3))) { id++; const near = Math.abs(d - HOUSE[0]), size = .78 + .5 * rnd(id * 41); if (r < 3 && near < HOUSE[1] + 1.0 * r0 || r < 3 && Math.abs(d - GATE[0]) < GATE[1]) continue;

@@ -6,6 +6,7 @@ import {Fn, Discard, vec2, vec3, float, attribute, varying, uv, positionLocal, c
 import {W, N3, rnd, tU, hex} from '../shared/base.js';
 import {noi} from '../shared/noise.js';
 import {scene, toView} from '../shared/sky.js';
+import {LIGHT} from '../shared/device.js';
 import {wall} from './ground.js';
 const F32 = THREE.Float32BufferAttribute;
 /* ---- the figure: x forward, z to its right, 1.74 m tall. part: 0 body, 1 2 thighs, 3 4 shins, 5 6 arms, 7 a board under the arm, 8 a dog, 9 10 the dog's legs. dye: 0 skin, 1 coat, 2 trousers, 3 hair, 4 shoes, 5 board or dog ---- */
@@ -38,6 +39,7 @@ function crowd(shore) {
   // two groups on blankets, a few who only look
   for (const [d, off] of [[1236, 52], [664, 40], [520, 36]]) for (let j = 0; j < 4; j++) { const a = shore.line(d) - off + (r(d + j) - .5) * 3, z = d + j * 1.1; add(a, z, y(a, z) - .80, west + (r(d + j * 2) - .5) * 1.2, {pose: 1}); }
   for (const d of [1340, 1118, 925, 690, 430]) { const a = shore.line(d) - 6 - 12 * r(d); add(a, d, y(a, d), west + (r(d) - .5) * .8, {extra: r(d + 1) < .4 ? 2 : 0}); }
+  if (LIGHT) { const half = L => L.filter((_, i) => (i >> 2) % 2 === 0); return {at: half(at), go: half(go), as: half(as), count: Math.ceil(at.length / 8)}; }   // every second one
   return {at, go, as, count: at.length / 4};
 }
 const COAT = [0x2b3540, 0x5b6a72, 0x8a4a3a, 0xc9bfa8, 0x3d4a3a, 0x7a8b94, 0x9c7f3d, 0x54404f, 0xa9a49a, 0x1f2326, 0xb5695a, 0x46626b].map(hex), LEGS = [0x2a3038, 0x3c4a5c, 0x6d6455, 0x1c1e20, 0x545a5e].map(hex), HAIR = [0x1b1512, 0x4a3322, 0x8a6a42, 0x2d2622, 0x6f6a66, 0x9c3f34, 0x33506b].map(hex), SKIN = [0xc79a7c, 0x8a5c42, 0xdab497, 0x5f3f2e].map(hex), DOG = [0x8a6238, 0x1f1c1a, 0xc4b59a, 0x5a4030, 0xd8d2c6].map(hex);

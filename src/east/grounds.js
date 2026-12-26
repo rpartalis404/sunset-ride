@@ -1,8 +1,17 @@
 // TWO FLOORS BEYOND THE LAKE that no road map knows: the red track and the mown field of Kezar Stadium, and the pale gravel under the trees of the plaza. Measured on the aerial picture. Once for the rules in plain numbers (where grass may stand), once for the shader of the ground (trail/ground.js).
 import {vec2, vec3, float, abs, max, min, step, mix, dot, length, smoothstep, fract, fwidth} from 'three/tsl';
 import {KEZAR, PLAZA, ROUND} from '../rules/grounds.js';
+import {LIGHT} from '../shared/device.js';
+/** the light version: the same shapes, one tone each */
+function plainEast(c, p, {n2, g0, road}) {
+  const K = KEZAR, q = p.xz, u = max(abs(q.x.sub(K.x)).sub(K.straight), 0).div(K.end), v = abs(q.y.sub(K.z)).div(K.half), f = length(vec2(u, v)), d = min(float(1).sub(f).mul(f).div(max(length(vec2(u.div(K.end), v.div(K.half))), 1e-5)), 40).toVar(), fw = fwidth(d), [x0, x1, z0, z1] = K.field, here = step(3000, p.x), box = min(min(q.x.sub(x0), float(x1).sub(q.x)), min(q.y.sub(z0), float(z1).sub(q.y))), grass = smoothstep(-.06, .10, box), inside = smoothstep(-.04, .06, d).mul(here);
+  const line = smoothstep(fw.mul(.9).add(.045), .018, abs(fract(d.sub(.18).div(1.22)).sub(.5)).oneMinus().sub(.5).mul(1.22)).mul(step(.05, d)).mul(step(d, K.wide - .9)).mul(smoothstep(.55, .12, fw)), track = mix(mix(vec3(.275, .090, .061), vec3(.60, .57, .53), line.mul(.6)), vec3(.415, .338, .232), step(K.wide, d).mul(step(x1, q.x))).mul(g0.mul(.35).add(.82)), lawn = mix(vec3(.050, .102, .022), vec3(.105, .158, .040), n2).mul(step(.25, abs(fract(q.x.sub(x0).div(12.66)).sub(.5))).mul(.24).add(.80)), bowl = smoothstep(-19, -16, d).mul(here).mul(inside.oneMinus()).mul(road.oneMinus());
+  const P = PLAZA, e = q.sub(vec2(P.x, P.z)), a = dot(e, vec2(...P.along)), g = min(min(a.sub(P.from), float(P.to).sub(a)), float(P.half).sub(abs(dot(e, vec2(...P.across))))).add(n2.sub(.5).mul(1.5)), onG = max(smoothstep(-.25, .25, g).mul(road.oneMinus()).mul(step(p.x, 2400)), smoothstep(.22, -.22, length(q.sub(vec2(ROUND.x, ROUND.z))).sub(ROUND.r))).mul(step(1900, p.x)), gravel = mix(vec3(.330, .272, .196), vec3(.475, .402, .305), n2).mul(g0.mul(.46).add(.76));
+  return {c: mix(mix(mix(c, gravel, onG), lawn.mul(1.2), bowl), mix(track, lawn, grass), inside), track: inside.mul(grass.oneMinus()), field: inside};
+}
 /** c: the ground's own color. Gives {c, track}: track 1 = rubber, for the light */
 export function paintEast(c, p, {n1, n2, n3, g0, g1, road}) {
+  if (LIGHT) return plainEast(c, p, {n2, g0, road});
   const K = KEZAR, q = p.xz, east = step(1900, p.x), u = max(abs(q.x.sub(K.x)).sub(K.straight), 0).div(K.end), v = abs(q.y.sub(K.z)).div(K.half), f = length(vec2(u, v)), l = max(length(vec2(u.div(K.end), v.div(K.half))), 1e-5), d = min(float(1).sub(f).mul(f).div(l), 40).toVar(), fw = fwidth(d), [x0, x1, z0, z1] = K.field;
   const box = min(min(q.x.sub(x0), float(x1).sub(q.x)), min(q.y.sub(z0), float(z1).sub(q.y))), grass = smoothstep(-.06, .10, box), inside = smoothstep(-.04, .06, d).mul(step(3000, p.x));
   const rubber = mix(vec3(.215, .062, .042), vec3(.335, .118, .080), n2.mul(.55).add(n1.mul(.45))).mul(g0.mul(.30).add(.84)).mul(n3.mul(.14).add(.93)), lane = fract(d.sub(.18).div(1.22)), line = smoothstep(fw.mul(.9).add(.045), .018, abs(lane.sub(.5)).oneMinus().sub(.5).mul(1.22)).mul(step(.05, d)).mul(step(d, K.wide - .9)).mul(smoothstep(.55, .12, fw)), worn = smoothstep(.62, .40, n3.mul(.6).add(n2.mul(.4)));

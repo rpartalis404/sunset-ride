@@ -1,11 +1,12 @@
 // STREET TREES: the city's own list, few and wind-combed. Dark puffs carry the mass, a shell of loose leaf blades breaks the outline and catches the light (reference/street.html section 11).
 import * as THREE from 'three/webgpu';
-import {vec3, float, attribute, varying, step, mix, dot, sin, pow, max, abs, normalize, smoothstep, positionLocal, positionWorld, cameraPosition, normalWorldGeometry, normalViewGeometry} from 'three/tsl';
+import {vec3, float, attribute, varying, step, mix, dot, sin, pow, max, abs, normalize, smoothstep, positionLocal, positionWorld, cameraPosition, normalWorldGeometry, normalViewGeometry, uniform} from 'three/tsl';
 import {noi} from '../shared/noise.js';
 import {tU, rnd, clamp01, W, D3} from '../shared/base.js';
 import {sunU, sunC} from '../shared/sky.js';
 import {picture} from '../shared/picture.js';
 import {Crowd, places} from '../shared/crowd.js';
+import {LIGHT} from '../shared/device.js';
 import {JUDAH, A43, SUNSET} from '../world/land.js';
 import {SHAPES as PLANTS, KEEP, GROW, woodMesh, leafMesh} from '../world/plants.js';
 // puffs: [x,y,z, rx,ry,rz]; trunk: rings [x,y,z,r]; comb: how far the wind has swept the blades toward +x (east here)
@@ -49,14 +50,18 @@ export function leafyTree(puffs, trunk, {clumps = 26, each = 22, leaf = .13, com
 }
 /** a cypress or pine of the park's own kit (world/plants.js) for the street, where trees stand alone against the sky: near with every blade, from 30 m with half of them, from 120 m with an eighth, grown to fill the gaps, around dark lumps */
 function grown(q, level) {
-  const S = PLANTS[q], p = [], n = [], l = [], put = (P, N, k, y, z) => { p.push(...P); n.push(...N); l.push(k, y, z); }, at = (a, i, m = 3) => a.array.subarray(i * m, i * m + m), keep = [2, .52, .13][level], grow = [1, 1.34, 2.45][level];
-  const take = (L, ok, big, kind) => { const A = L.attributes; for (let t = 0; t < L.index.length; t += 3) { const I = [L.index[t], L.index[t + 1], L.index[t + 2]], lf = at(A.lf, I[0]); if (!ok(lf)) continue; const z = Math.abs((Math.sin(I[0] * 12.9 + lf[0] * 78.2) * 43758.5) % 1); for (const i of I) { const P = at(A.position, i), R = at(A.root, i); put([0, 1, 2].map(k => R[k] + (P[k] - R[k]) * big), at(A.normal, i), kind ?? (lf[1] < .13 ? 1 : 2), (.35 + .65 * at(A.lf, i)[2]) * (kind ? .5 : 1), z); } } };
-  take(leafMesh(S.P, 0, S.H), lf => lf[0] <= keep, grow); if (level > 1) take(leafMesh(S.P, 3, S.H), lf => lf[1] < -.1, .78, 1);
-  const W = woodMesh(S.P, level > 1 ? 4 : S.wood[level], Math.min(level, 1)); for (const i of W.index) put(at(W.attributes.position, i), at(W.attributes.normal, i), 0, .9, .5);
+  const S = PLANTS[q], p = [], n = [], l = [], put = (P, N, k, y, z) => { p.push(...P); n.push(...N); l.push(k, y, z); }, at = (a, i, m = 3) => a.array.subarray(i * m, i * m + m), keep = (LIGHT ? [.50, .18, .035] : [2, .52, .13])[level], grow = (LIGHT ? [1.36, 2.1, 4.0] : [1, 1.34, 2.45])[level];
+  const take = (L, ok, big, kind) => { const A = L.attributes; for (let t = 0; t < L.index.length; t += 3) { const I = [L.index[t], L.index[t + 1], L.index[t + 2]], lf = at(A.lf, I[0]); if (!ok(lf, t)) continue; const z = Math.abs((Math.sin(I[0] * 12.9 + lf[0] * 78.2) * 43758.5) % 1); for (const i of I) { const P = at(A.position, i), R = at(A.root, i); put([0, 1, 2].map(k => R[k] + (P[k] - R[k]) * big), at(A.normal, i), kind ?? (lf[1] < .13 ? 1 : 2), (.35 + .65 * at(A.lf, i)[2]) * (kind ? .5 : 1), z); } } };
+  take(leafMesh(S.P, 0, S.H), lf => lf[0] <= keep, grow); if (level > 1) take(leafMesh(S.P, 3, S.H), (lf, t) => lf[1] < -.1 && (!LIGHT || t % 15 === 0), LIGHT ? 1.5 : .78, 1);
+  const W = LIGHT ? woodMesh(S.P, level > 1 ? 3 : 4, level ? 2 : 1) : woodMesh(S.P, level > 1 ? 4 : S.wood[level], Math.min(level, 1)); for (const i of W.index) put(at(W.attributes.position, i), at(W.attributes.normal, i), 0, .9, .5);
   const g = new THREE.BufferGeometry(), F = THREE.Float32BufferAttribute; g.setAttribute('position', new F(p, 3)); g.setAttribute('normal', new F(n, 3)); g.setAttribute('leaf', new F(l, 3)); return g;
 }
+// the light version: the colors are numbers that ride along, not part of the program, so all street trees share one
+const shortTree = (...C) => { const [deep, mid, tip] = C.map(c => uniform(new THREE.Vector3(...c))), L = varying(attribute('leaf', 'vec3')), id = varying(attribute('who', 'float')), up = normalWorldGeometry.y.mul(.5).add(.5), leafy = step(.5, L.x).toVar(), blade = step(1.5, L.x), m = new THREE.MeshStandardNodeMaterial({side: THREE.DoubleSide, roughness: .88}), ph = id.mul(6.28);
+  m.colorNode = mix(vec3(.075, .052, .036), mix(mix(deep, mid, up), tip, blade.mul(L.z).mul(up).mul(.7)).mul(L.y.mul(.6).add(.45)).mul(mix(vec3(.82, .92, 1), vec3(1.28, 1.10, .72), id)), leafy); m.normalNode = normalViewGeometry; m.emissiveNode = vec3(.86, .56, .11).mul(pow(max(dot(normalize(positionWorld.sub(cameraPosition)), sunU), 0), 2.5)).mul(blade.mul(L.z).mul(.20).add(.03)).mul(L.y).mul(leafy).mul(sunC.r);
+  m.positionNode = positionLocal.add(vec3(sin(tU.mul(.9).add(ph)).mul(.05), 0, sin(tU.mul(.7).add(ph.mul(1.7))).mul(.04)).mul(leafy)); return m; };
 // deep, mid, tip: leaf colors from shade to light. Backlight does the rest: leaves between you and the sun glow at the rim
-export function treeMaterial(deep,mid,tip){const L=varying(attribute('leaf','vec3')),id=varying(attribute('who','float')),N=normalWorldGeometry,V=normalize(positionWorld.sub(cameraPosition));
+export function treeMaterial(deep,mid,tip){if(LIGHT)return shortTree(deep,mid,tip);const L=varying(attribute('leaf','vec3')),id=varying(attribute('who','float')),N=normalWorldGeometry,V=normalize(positionWorld.sub(cameraPosition));
   const n=noi(positionWorld.xz.mul(.10).add(positionWorld.y.mul(.06))).r,up=N.y.mul(.5).add(.5),blade=smoothstep(1.4,1.6,L.x),leafy=step(.5,L.x);
   let c=mix(vec3(...deep),vec3(...mid),up.mul(.8).add(n.sub(.5)));c=mix(c,vec3(...tip),blade.mul(L.z.mul(.7)).mul(up.mul(.7).add(.3))).mul(L.y.mul(.6).add(.45));c=c.mul(mix(vec3(.82,.92,1.0),vec3(1.28,1.10,.72),id));
   const rim=pow(float(1).sub(abs(dot(N,V))),2.4),toSun=pow(max(dot(V,sunU),0),2.5);
@@ -77,8 +82,9 @@ export function streetTrees(T, land, green = [], course = null) {   // green: th
   const SHAPES=[   // a clipped round street tree and a looser two-headed one
    [[[0,4.0,0,1.25,.95,1.25],[1.2,4.3,.5,1.0,.74,.95],[-1.25,3.75,-.35,1.05,.70,1.0],[.35,5.05,-.45,.95,.66,.95],[-.5,4.65,1.05,.92,.68,.88],[.45,3.55,-1.15,.9,.56,.85],[-.75,4.75,-.75,.8,.6,.8]],[[0,-.2,0,.20],[.03,.4,0,.13],[.08,2.0,.05,.105],[.05,3.4,0,.09]],.25,0],
    [[[-.8,4.2,.3,1.35,1.1,1.3],[1.0,4.9,-.3,1.45,1.15,1.4],[.2,5.5,.4,1.2,.95,1.15],[1.5,4.1,.6,.95,.75,.95],[-1.4,3.7,-.5,.85,.7,.85],[.1,4.2,-.9,1.1,.85,1.0]],[[0,-.2,0,.22],[.05,.5,0,.15],[-.12,1.9,.05,.13],[.15,3.0,0,.11],[.5,4.4,-.1,.07]],.27,0]];
-  const LV = [[0, 30], [30, 120], [120, 1700]], geo = SHAPES.map(([f, t, leaf, comb]) => [leafyTree(f, t, {clumps: 27, each: 21, leaf: .135}), ...[[112, .76, 1], [9, 2.5, 0]].map(([b, k, round]) => treeGeometry(f, t, {blades: b, leaf: leaf * k, comb, round}))]); if (globalThis.location?.search.includes('say')) console.log('street trees', JSON.stringify(geo.map(g => g.map(x => x.attributes.position.count / 3))));
-  geo.push([46, 24, 12].map(cabbage), ...[0, 2, 4].map(q => [0, 1, 2].map(l => grown(q, l))));   // kinds: 0 1 street trees, 2 cabbage tree, 3 combed cypress, 4 old low cypress, 5 forked pine
+  // the light version: fewer and larger leaves, and the plainer shapes begin nearer
+  const LV = LIGHT ? [[0, 34], [34, 110], [110, 1100]] : [[0, 30], [30, 120], [120, 1700]], geo = SHAPES.map(([f, t, leaf, comb]) => [leafyTree(f, t, LIGHT ? {clumps: 14, each: 11, leaf: .225} : {clumps: 27, each: 21, leaf: .135}), ...(LIGHT ? [[30, 1.35, 0], [4, 3.0, 0]] : [[112, .76, 1], [9, 2.5, 0]]).map(([b, k, round]) => treeGeometry(f, t, {blades: b, leaf: leaf * k, comb, round}))]); if (globalThis.location?.search.includes('say')) console.log('street trees', JSON.stringify(geo.map(g => g.map(x => x.attributes.position.count / 3))));
+  geo.push((LIGHT ? [26, 14, 8] : [46, 24, 12]).map(cabbage), ...[0, 2, 4].map(q => [0, 1, 2].map(l => grown(q, l))));   // kinds: 0 1 street trees, 2 cabbage tree, 3 combed cypress, 4 old low cypress, 5 forked pine
   const leafA = treeMaterial([.030, .050, .021], [.090, .124, .038], [.150, .176, .056]), leafC = treeMaterial([.014, .030, .020], [.046, .074, .038], [.088, .108, .046]), leafB = treeMaterial([.040, .058, .022], [.105, .135, .045], [.190, .205, .070]), mats = [leafA, leafA, leafB, leafC, leafC, leafC];
   const east = Math.atan2(D3[1], -D3[0]), list = [], family = [], who = [], bias = [], far = [];
   [...T.trees, ...green].forEach(([a, d, k], i) => { if (a < -1716 || a > 1530) return; const j = Math.abs(d - JUDAH) < 16 && a > A43 - 40, main = Math.abs(d) < 14 || i >= T.trees.length || j || (Math.abs(a - A43) < 12 && d > 0 && d < JUDAH), D = Math.abs(d) < 13 && Math.abs(d) > 7 ? Math.sign(d) * 8.75 : d; if (land.curb(a, D) > -.7 || a > A43 && a < 1500 && Math.abs(d - JUDAH) < 26 && land.curb(a, D) < -4) return;   // records that geocode onto the asphalt are left out

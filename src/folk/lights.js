@@ -5,6 +5,7 @@ import * as THREE from 'three/webgpu';
 import {attribute, varying, float, vec2, vec3, mix, select, max, min, dot, length, normalize, cross, exp, smoothstep, step, cameraPosition, positionWorld} from 'three/tsl';
 import {scene, nightU, fogU, fogMix, depthN} from '../shared/sky.js';
 import {noi} from '../shared/noise.js';
+import {LIGHT} from '../shared/device.js';
 /** how much a lantern counts: hardly in the sun, fully when it is dark */
 export const lit = smoothstep(.12, .62, nightU).mul(.86).add(.14);
 /** a list for the graphics chip of which only the first entries are in use: send(list, n) hands over those n and no more, once for all passes of a picture, and makes no new object */
@@ -13,7 +14,7 @@ export const send = (b, n) => { b.updateRanges[0].count = n * b.itemSize; b.need
 export class Glow {
   constructor(cap = 44) {
     const g = new THREE.InstancedBufferGeometry(), C = []; for (const k of [0, 1]) for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) C.push(u, v, k);
-    g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(24), 3)); g.setAttribute('corner', new THREE.Float32BufferAttribute(C, 3)); g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); g.instanceCount = 1; this.lists = [listed(g, 'flame', cap, 4), listed(g, 'below', cap, 4)]; this.cap = cap; this.n = 0; this.warm = 90;
+    g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(24), 3)); g.setAttribute('corner', new THREE.Float32BufferAttribute(C, 3)); g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); g.instanceCount = 1; this.lists = [listed(g, 'flame', cap, 4), listed(g, 'below', cap, 4)]; this.cap = cap; this.n = 0; this.warm = LIGHT ? 0 : 90;   /* light version: its program is made only when the first lantern is lit */
     const m = new THREE.MeshBasicNodeMaterial({transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide}), q = attribute('corner', 'vec3'), F = attribute('flame', 'vec4'), G = attribute('below', 'vec4'), pool = q.z;
     const E = F.xyz.sub(cameraPosition), D = length(E).max(.1), dir = E.div(D), side = normalize(cross(dir, vec3(0, 1, 0))), up = cross(side, dir), R = max(mix(float(.80), float(2.0), fogMix), D.mul(.0125)), star = F.xyz.add(side.mul(q.x).add(up.mul(q.y)).mul(R)).sub(dir.mul(min(D.mul(.3), .24)));
     const wide = float(1.75), x = q.x.mul(wide), z = q.y.mul(wide), flat = vec3(F.x.add(x), G.x.add(x.mul(G.y)).add(z.mul(G.z)).add(.015), F.z.add(z)), back = cameraPosition.sub(flat), l = length(back).max(.1);

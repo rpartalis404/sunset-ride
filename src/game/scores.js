@@ -3,7 +3,7 @@
 //   const page = new Scores(memory, leave)     page.open()  page.key(code)  page.on
 import './pages.css';
 import {Score, enter} from '../rules/score.js';
-import {cap, icon} from './glyphs.js';
+import {cap, icon, hand} from './glyphs.js';
 const KIND = {street: 'board', sea: 'wave', park: 'bike', east: 'bike', hill: 'bike'}, ROWS = [['board', 'Skate', 'skate'], ['wave', 'Surf', 'surf'], ['bike', 'Bike', 'bike']], DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 export class Book {
   constructor(memory, remember) { this.m = memory; this.save = remember; this.all = {board: new Score('board'), wave: new Score('wave'), bike: new Score('bike')}; this.now = null; this.id = 0; }
@@ -19,7 +19,7 @@ export class Book {
 export class Scores {
   constructor(memory, leave) { this.m = memory; this.leave = leave; this.on = false; const e = this.el = document.createElement('div'); e.id = 'scores'; e.className = 'page'; e.setAttribute('role', 'dialog'); e.setAttribute('aria-label', 'High scores'); document.body.append(e); e.addEventListener('click', ev => { if (ev.target.closest('.leave')) this.close(); }); }
   open() {
-    this.on = true; const n = v => v.toLocaleString('en-US'); this.el.innerHTML = `<div class="sheet"><header><h2>High scores</h2><button type="button" class="leave">Done${cap('pause')}</button></header><div class="tables">${ROWS.map(([k, name, pic]) => { const l = this.m.scores[k] ?? []; return `<div class="glass"><h3>${icon(pic)}${name}</h3><ol>${[0, 1, 2, 3, 4].map(i => l[i] ? `<li><b>${n(l[i].v)}</b><span>${DAYS[l[i].day] ?? ''}, ${l[i].sky === 'fog' ? 'fog' : 'sunset'}, ${l[i].who}</span></li>` : '<li class="none_"><b>–</b></li>').join('')}</ol></div>`; }).join('')}</div><p class="note">Every different thing in one flow multiplies the points: a jump, a flip, a slide, a carve. Only rides from their very start count here.</p></div>`; this.el.classList.add('on'); this.el.querySelector('.leave').focus({preventScroll: true});
+    this.on = true; const n = v => v.toLocaleString('en-US'); this.el.innerHTML = `<div class="sheet"><header><h2>High scores</h2><button type="button" class="leave">Done${hand.now === 'touch' ? '' : cap('pause')}</button></header><div class="tables">${ROWS.map(([k, name, pic]) => { const l = this.m.scores[k] ?? []; return `<div class="glass"><h3>${icon(pic)}${name}</h3><ol>${[0, 1, 2, 3, 4].map(i => l[i] ? `<li><b>${n(l[i].v)}</b><span>${DAYS[l[i].day] ?? ''}, ${l[i].sky === 'fog' ? 'fog' : 'sunset'}, ${l[i].who}</span></li>` : '<li class="none_"><b>–</b></li>').join('')}</ol></div>`; }).join('')}</div><p class="note">Every different thing in one flow multiplies the points: a jump, a flip, a slide, a carve. Only rides from their very start count here.</p></div>`; this.el.classList.add('on'); this.el.querySelector('.leave').focus({preventScroll: true});
   }
   close() { this.on = false; this.el.classList.remove('on'); document.activeElement?.blur?.(); this.leave(); }
   key(code) { if (/^(Escape|KeyP|Space|Enter|Pad(sink|pause|trick1))$/.test(code)) this.close(); return true; }

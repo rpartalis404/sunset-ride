@@ -1,0 +1,16 @@
+// A PLAINER NET FOR THE FAR LAND. The land is a net of right triangles, each made by cutting a larger one in half (public/bake/far.bin, tools/bake-far.mjs). Here cuts are taken back, from the smallest triangles up, where the height hardly changes by it. No gap comes from that, and the corners stay the same list. Plain numbers.
+//   coarser(F, allow) → the new list of corners.      F: far.bin   allow(i): how many meters the ground may be wrong at corner i
+export function coarser({px, pz, py, ix, unit}, allow) {
+  const n = px.length, m = ix.length / 3, room = m * 2 + 8, A = new Int32Array(room), B = new Int32Array(room), C = new Int32Array(room), E = new Float32Array(room), alive = new Uint8Array(room), next = new Int32Array(room).fill(-1), first = new Int32Array(n).fill(-1), touch = new Uint8Array(n), levels = new Map(); let count = 0;
+  const add = (a, b, c, e) => { const t = count++, dx = px[a] - px[b], dz = pz[a] - pz[b], h = dx * dx + dz * dz; A[t] = a; B[t] = b; C[t] = c; E[t] = e; alive[t] = 1; next[t] = first[c]; first[c] = t; touch[a]++; touch[b]++; touch[c]++; let L = levels.get(h); if (!L) levels.set(h, L = new Set()); L.add(c); };
+  const len = (a, b) => (px[a] - px[b]) ** 2 + (pz[a] - pz[b]) ** 2; for (let t = 0; t < ix.length; t += 3) { let a = ix[t], b = ix[t + 1], c = ix[t + 2]; if (len(b, c) > len(a, b)) [a, b, c] = [b, c, a]; if (len(c, a) > len(a, b)) [a, b, c] = [c, a, b]; add(a, b, c, 0); }   // the long side is a-b, the right angle at c, turned as before
+  const L = [], who = new Int32Array(4); for (let h = 2; h <= 131072; h *= 2) { const set = levels.get(h); if (!set) continue; for (const v of set) {
+    L.length = 0; for (let t = first[v]; t >= 0; t = next[t]) if (alive[t] && len(A[t], B[t]) === h) L.push(t); if (L.length !== touch[v] || L.length !== 2 && L.length !== 4) continue;   // something finer hangs on this corner
+    // where the long side of the larger triangle runs through it
+    const mx = px[v], mz = pz[v], p = A[L[0]], q = B[L[0]], slant = px[p] !== px[q] && pz[p] !== pz[q]; let s, ux, uz; if (slant) { s = Math.abs(px[p] - mx) + Math.abs(pz[p] - mz); if (mz % (2 * s) === 0) { ux = s; uz = 0; } else { ux = 0; uz = s; } } else { s = Math.abs(px[p] - mx); ux = s; uz = (((mx - s) / (2 * s) + (mz - s) / (2 * s)) & 1) === 0 ? s : -s; }
+    who.fill(-1); let e = 0, a = -1, b = -1; for (const t of L) { if (E[t] > e) e = E[t]; for (const w of [A[t], B[t]]) { const x = px[w] - mx, z = pz[w] - mz; if (x === ux && z === uz) a = w; else if (x === -ux && z === -uz) b = w; else { const k = x * uz - z * ux > 0 ? 0 : 1; if (who[k] < 0) who[k] = w; who[k + 2]++; } } } if (a < 0 || b < 0) continue;
+    if (who[2] >= 0 && who[2] !== 1 || who[3] >= 0 && who[3] !== 1) continue;   // half of a larger triangle is missing (it lies under the sea)
+    e += Math.abs(py[v] - (py[a] + py[b]) / 2) * unit; if (e > allow(v)) continue; for (const t of L) { alive[t] = 0; touch[A[t]]--; touch[B[t]]--; touch[C[t]]--; }
+    for (let k = 0; k < 2; k++) if (who[k] >= 0) { const c = who[k], turn = (px[b] - px[a]) * (pz[c] - pz[a]) - (pz[b] - pz[a]) * (px[c] - px[a]); if (turn < 0) add(a, b, c, e); else add(b, a, c, e); } } }
+  let k = 0; const out = new Uint32Array(count * 3); for (let t = 0; t < count; t++) if (alive[t]) { out[k++] = A[t]; out[k++] = B[t]; out[k++] = C[t]; } return out.slice(0, k);
+}

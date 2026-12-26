@@ -152,9 +152,9 @@ function build(K, F, w, land, e) {
 // an upright sign that stands out over the sidewalk and shines to both sides
 const shopSign = (K, F, name, u, y) => { const [mw, mh] = AT[name].m, a = .16, m = a + mw / 2; bx(K, F, u - .12, u + .12, y - mh / 2 - .05, y + mh / 2 + .05, a - .05, a + mw + .05, H.slate, 2); for (const h of [-mh * .35, mh * .35]) bx(K.d, F, u - .03, u + .03, y + h - .03, y + h + .03, 0, a, H.slate, 2); for (const s of [-1, 1]) { const o = F.P(u + s * .125, y - mh / 2, m), n = [F.r[0] * s, 0, F.r[2] * s]; card(K, o, [n[2], 0, -n[0]], n, mw / 2, 0, mh, ...uvOf(name), K.sign); } glow(K, F, u - 1, y, .2, 1.8); };
 /** everything in the table */
-export function raise(land, kitAt, note) {   // note: is told which kit a front goes into, before anything is added
+export function raise(land, kitAt, note, from = -1e9) {   // note: is told which kit a front goes into, before anything is added
   for (const e of TABLE) {
-    const m = (e.a[0] + e.a[1]) / 2; let {K, F, w} = e.job ?? {}; if (K) note(K);
+    if (e.a[1] < from) continue; const m = (e.a[0] + e.a[1]) / 2; let {K, F, w} = e.job ?? {}; if (K) note(K);
     if (!e.job) { if (!e.whole) continue; const d = JU + e.s * e.d, y = land.ground(m, JU + e.s * (e.d - .6)) + .03; w = e.a[1] - e.a[0]; K = kitAt(m, d); F = e.s > 0 ? frame(W(e.a[1], d, y), [-D3[0], 0, -D3[1]], [-N3[0], 0, -N3[1]]) : frame(W(e.a[0], d, y), [D3[0], 0, D3[1]], [N3[0], 0, N3[1]]); }
     e.F = F; e.w = w; const at = e.s > 0 ? {E: 'R', W: 'L', e: 'r', w: 'l'} : {E: 'L', W: 'R', e: 'l', w: 'r'}, roof = build(K, F, w, land, e);
     if (e.whole && !/church|variety|drivers/.test(e.make ?? '')) body(K, F, w, e.deep, roof, {c: C(e.c), t: C(e.t), bare: e.sideC, side: [...(e.sides ?? '')].map(q => at[q]).join(''), art: e.art, seed: Math.round(e.a[0]), foot: e.foot});

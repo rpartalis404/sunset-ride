@@ -1,10 +1,26 @@
 // HOUSE FRONTS of the Sunset, from the sample street: the year built picks the style, the city's record gives width, height and stories. Plain numbers, runs in the worker.
 import {lerp, clamp01, clampTo, shade, blend, rnd, hex, AVE} from '../shared/frame.js';
-import {bx, wall, frame, halo, glow} from '../shared/kit.js';
+import {bx, wall, frame, halo, glow, lite, shallow} from '../shared/kit.js';
 import {hoodOver} from './real.js';
 export const DARK=[.020,.024,.030],LAMP=[1,.47,.13],IRON=hex(0x2b2a2c),TIMBER=hex(0x6b4f3e);
 const CLOTH=[0xe9e2d2,0xd9cdb6,0xc9c4bb,0xb8a48c,0xdfe3e2,0x9c7f6e].map(hex);
-export function windowIn(K,F,h,trim,cols,rows,seed,lit){const{u0,u1,y0,y1}=h,d=-h.d,P=F.P,f=.06,W=u1-u0,H=y1-y0,r=k=>rnd(seed*53+k*7+(u0*37|0)*3+(y0*11|0)*5),on=4+.3*r(9);   // a lit room carries in its material number when its lamp comes on
+// THE LIGHT VERSION (kit.js: lite): a window is a casing, a pane, a piece of cloth and one flat strip for every bar, all laid onto the wall. An arch keeps its round head
+const headed=(K,P,u0,u1,y0,y1,z,arch,c,m,top=c)=>{const ra=(u1-u0)/2*(arch||0),yb=y1-ra;K.quad(P(u0,y0,z),P(u1,y0,z),P(u1,yb,z),P(u0,yb,z),c,m,top);if(ra>0){const u=(u0+u1)/2,r=(u1-u0)/2,q=.7071;K.quad(P(u,yb,z),P(u1,yb,z),P(u+r*q,yb+ra*q,z),P(u,y1,z),top,m);K.quad(P(u,yb,z),P(u,y1,z),P(u-r*q,yb+ra*q,z),P(u0,yb,z),top,m)}};
+function window1(K,F,h,trim,cols,rows,seed,lit){const{u0,u1,y0,y1}=h,P=F.P,flat=shallow(h),d=flat?Math.max(.02,-h.d):-h.d,W=u1-u0,H=y1-y0,o=flat?.045:0,i=flat?.03:.06,r=k=>rnd(seed*53+k*7+(u0*37|0)*3+(y0*11|0)*5),on=4+.3*r(9),E=K.e||K,D=K.d||K,arch=flat?h.arch:0,yb=y1-(arch?W/2*arch:0);
+  headed(E,P,u0-o,u1+o,y0-o,y1+o,d,arch,trim,2);if(lit){halo(K,F,(u0+u1)/2,(y0+y1)/2,d+.35,Math.max(W,H)*.75+.7,on-4);const k=.55+.4*r(5);headed(K,P,u0+i,u1-i,y0+i,y1-i,d+.03,arch,[.60*k,.25*k,.07*k],on,[1.0*k,.54*k,.20*k])}else headed(K,P,u0+i,u1-i,y0+i,y1-i,d+.03,arch,DARK,1);
+  const kind=r(1),cl=CLOTH[r(2)*CLOTH.length|0],cloth=(a,b,c,e,q)=>{const z=d+.045;lit?E.quad(P(a,c,z),P(b,c,z),P(b,e,z),P(a,e,z),[.50*q,.23*q,.08*q],on,[.80*q,.43*q,.17*q]):E.quad(P(a,c,z),P(b,c,z),P(b,e,z),P(a,e,z),shade(cl,q),6)};
+  if(kind<.36){const s=W*lerp(.15,.28,r(3));cloth(u0+i,u0+s,y0+i,yb-i,.88);cloth(u1-s,u1-i,y0+i,yb-i,.80)}else if(kind<.64)cloth(u0+i,u1-i,y1-H*lerp(.22,.8,r(4)),yb-(arch?0:i),.95);else if(kind<.74)cloth(u0+i,u1-i,y0+i,yb-i,.72);
+  const z=d+.06,bar=(a,b,c,e)=>D.quad(P(a,c,z),P(b,c,z),P(b,e,z),P(a,e,z),trim,2);for(let k=1;k<cols;k++){const u=lerp(u0,u1,k/cols);bar(u-.026,u+.026,y0+i,yb)}for(let k=1;k<rows;k++){const y=lerp(y0,y1,k/rows);if(y<yb)bar(u0+i,u1-i,y-.022,y+.022)}
+  D.quad(P(u0-.08,y0-.10,.09),P(u1+.08,y0-.10,.09),P(u1+.08,y0+.01,d+.01),P(u0-.08,y0+.01,d+.01),trim,2)}
+// a garage door: the leaf, and its joints as dark lines
+function garage1(K,F,h,col,seed){const{u0,u1,y0,y1}=h,d=-h.d,P=F.P,kind=seed*3|0,gl=seed*7%1>.5,D=K.d||K,z=d+.012,c=shade(col,.50),put=(a,b,e,g,q=c,m=2)=>D.quad(P(a,e,z),P(b,e,z),P(b,g,z),P(a,g,z),q,m);K.quad(P(u0,y0,d),P(u1,y0,d),P(u1,y1,d),P(u0,y1,d),shade(col,.84),2,shade(col,.96));
+  const rows=kind===0?4:kind===1?5:0,ups=kind===0?4:kind===2?6:0;for(let k=1;k<rows;k++){const y=lerp(y0+.05,y1-.04,k/rows);put(u0,u1,y-.018,y+.018)}for(let k=1;k<ups;k++){const u=lerp(u0,u1,k/ups);put(u-.014,u+.014,y0,y1)}
+  if(kind===0&&gl)for(let k=0;k<4;k++)put(lerp(u0,u1,k/4)+.09,lerp(u0,u1,(k+1)/4)-.09,lerp(y0,y1,.77)+.07,y1-.10,DARK,1);if(kind===2)for(const q of[.25,.75])put(lerp(u0,u1,q)-.3,lerp(u0,u1,q)+.3,y1-.46,y1-.1,DARK,1)}
+// a skirt of tiles: the slope, its dark underside, its ends, and one ridge for every second tile
+function tiles1(K,F,u0,u1,y,w0,drop,out,base){const c=hex(base),P=F.P,lo=y-drop,D=K.d||K,wi=w0-.05,wo=w0+out,n=Math.max(1,Math.round((u1-u0)/.56));K.quad(P(u0,lo,wo),P(u1,lo,wo),P(u1,y,wi),P(u0,y,wi),shade(c,.96),3);K.quad(P(u0,lo-.04,wi),P(u1,lo-.04,wi),P(u1,lo-.05,wo),P(u0,lo-.05,wo),shade(c,.4),2);
+  const e=shade(c,.62);K.quad(P(u0,lo,wi),P(u0,lo,wo),P(u0,y,wi),P(u0,y,wi),e,3);K.quad(P(u1,lo,wo),P(u1,lo,wi),P(u1,y,wi),P(u1,y,wi),e,3);D.quad(P(u0,lo-.06,wo+.004),P(u1,lo-.06,wo+.004),P(u1,lo+.02,wo+.004),P(u0,lo+.02,wo+.004),shade(c,.6),3);
+  for(let i=0;i<n;i++){const a=lerp(u0,u1,i/n),b=lerp(u0,u1,(i+1)/n),m=(a+b)/2,q=shade(c,.84+.36*rnd(i*31+(u0*77|0)+(F.o[0]*3|0)));D.quad(P(a,lo+.01,wo),P(m,lo+.10,wo),P(m,y+.10,wi),P(a,y+.01,wi),shade(q,1.04),3);D.quad(P(m,lo+.10,wo),P(b,lo+.01,wo),P(b,y+.01,wi),P(m,y+.10,wi),shade(q,.86),3)}}
+export function windowIn(K,F,h,trim,cols,rows,seed,lit){if(lite.on)return window1(K,F,h,trim,cols,rows,seed,lit);const{u0,u1,y0,y1}=h,d=-h.d,P=F.P,f=.06,W=u1-u0,H=y1-y0,r=k=>rnd(seed*53+k*7+(u0*37|0)*3+(y0*11|0)*5),on=4+.3*r(9);   // a lit room carries in its material number when its lamp comes on
   // lit rooms are amber and brighter toward the ceiling lamp; white-hot panes would read as daylight
   const pane=(a,b,c,e,lo,m,hi=lo,z=0)=>K.quad(P(a,c,d+z),P(b,c,d+z),P(b,e,d+z),P(a,e,d+z),lo,m,hi);
   if(lit){halo(K,F,(u0+u1)/2,(y0+y1)/2,d+.35,Math.max(W,H)*.75+.7,on-4);const k=.55+.4*r(5);pane(u0,u1,y0,y1,[.60*k,.25*k,.07*k],on,[1.0*k,.54*k,.20*k])}else pane(u0,u1,y0,y1,DARK,1);
@@ -15,11 +31,11 @@ export function windowIn(K,F,h,trim,cols,rows,seed,lit){const{u0,u1,y0,y1}=h,d=-
   K=K.d||K;const B=(a,b,c,e,w=.05)=>bx(K,F,a,b,c,e,d,d+w,trim,2);B(u0,u0+f,y0,y1);B(u1-f,u1,y0,y1);B(u0,u1,y0,y0+f);B(u0,u1,y1-f,y1);
   for(let i=1;i<cols;i++){const u=lerp(u0,u1,i/cols);B(u-.022,u+.022,y0,y1,.035)}for(let j=1;j<rows;j++){const y=lerp(y0,y1,j/rows);B(u0,u1,y-.018,y+.018,.03)}
   bx(K,F,u0-.07,u1+.07,y0-.09,y0,-.02,.09,trim,2)}
-export function garage(K,F,h,col,seed){const{u0,u1,y0,y1}=h,d=-h.d,P=F.P,kind=seed*3|0,gl=seed*7%1>.5;K.quad(P(u0,y0,d),P(u1,y0,d),P(u1,y1,d),P(u0,y1,d),shade(col,.62),2,shade(col,.8));K=K.d||K;
+export function garage(K,F,h,col,seed){if(lite.on)return garage1(K,F,h,col,seed);const{u0,u1,y0,y1}=h,d=-h.d,P=F.P,kind=seed*3|0,gl=seed*7%1>.5;K.quad(P(u0,y0,d),P(u1,y0,d),P(u1,y1,d),P(u0,y1,d),shade(col,.62),2,shade(col,.8));K=K.d||K;
   const pan=(a,b,c,e,m=0)=>bx(K,F,a,b,c,e,d,d+.035,m?DARK:col,m?1:2),cell=(n,m,g,top)=>{for(let i=0;i<n;i++)for(let j=0;j<m;j++)pan(lerp(u0+.06,u1-.06,i/n)+g,lerp(u0+.06,u1-.06,(i+1)/n)-g,lerp(y0+.05,y1-.04,j/m)+g,lerp(y0+.05,y1-.04,(j+1)/m)-g,top&&j===m-1)};
   if(kind===0)cell(4,4,.04,gl);else if(kind===1)cell(1,5,.022,false);else{const n=8;for(let i=0;i<n;i++)pan(lerp(u0,u1,i/n)+.012,lerp(u0,u1,(i+1)/n)-.012,y0+.04,y1-(i%4===1||i%4===2?.52:.05));for(const q of[.25,.75]){const m=lerp(u0,u1,q);pan(m-.3,m+.3,y1-.46,y1-.1,1)}}   // raised panels, sectional, or boards with two small panes
   pan(lerp(u0,u1,.5)-.09,lerp(u0,u1,.5)+.09,y0+.62,y0+.67)}
-export function tiles(K,F,u0,u1,y,w0,drop=.28,out=.42,base=0xb4583a){const c=hex(base),n=Math.max(1,Math.round((u1-u0)/.26)),P=F.P;K.quad(P(u0,y-drop-.03,w0+out-.02),P(u1,y-drop-.03,w0+out-.02),P(u1,y-.03,w0-.05),P(u0,y-.03,w0-.05),shade(c,.9),3);
+export function tiles(K,F,u0,u1,y,w0,drop=.28,out=.42,base=0xb4583a){if(lite.on)return tiles1(K,F,u0,u1,y,w0,drop,out,base);const c=hex(base),n=Math.max(1,Math.round((u1-u0)/.26)),P=F.P;K.quad(P(u0,y-drop-.03,w0+out-.02),P(u1,y-drop-.03,w0+out-.02),P(u1,y-.03,w0-.05),P(u0,y-.03,w0-.05),shade(c,.9),3);
   // its two ends, its back and its underside: without them a slope of tiles looks like a loose flap from the side
   {const lo=y-drop-.03,wi=w0-.05,wo=w0+out-.02,e=shade(c,.62);K.quad(P(u0,lo,wi),P(u0,lo,wo),P(u0,y-.02,wi),P(u0,y-.02,wi),e,3);K.quad(P(u1,lo,wo),P(u1,lo,wi),P(u1,y-.02,wi),P(u1,y-.02,wi),e,3);K.quad(P(u1,lo-.3,wi),P(u0,lo-.3,wi),P(u0,y-.02,wi),P(u1,y-.02,wi),e,3);K.quad(P(u0,lo,wi),P(u1,lo,wi),P(u1,lo,wo),P(u0,lo,wo),shade(c,.4),2)}K=K.d||K;for(let i=0;i<n;i++){const a=lerp(u0,u1,i/n),b=lerp(u0,u1,(i+1)/n),col=shade(c,.78+.4*rnd(i*31+(u0*77|0)+(F.o[0]*3|0)));let q=null;for(let k=0;k<=4;k++){const t=Math.PI*k/4,u=lerp(a,b,.5-Math.cos(t)*.5),h=Math.sin(t)*.085;const z=[u,h];if(q)K.quad(P(q[0],y-drop+q[1],w0+out),P(z[0],y-drop+z[1],w0+out),P(z[0],y+z[1],w0-.05),P(q[0],y+q[1],w0-.05),col,3);q=z}
     K.quad(P(a,y-drop-.05,w0+out-.02),P(b,y-drop-.05,w0+out-.02),P(b,y-drop+.03,w0+out),P(a,y-drop+.03,w0+out),shade(col,.55),3)}
@@ -27,12 +43,13 @@ export function tiles(K,F,u0,u1,y,w0,drop=.28,out=.42,base=0xb4583a){const c=hex
 // parapet outlines, given for the left half and mirrored
 const mir=h=>w=>[...h.map(([x,y])=>[x*w,y]),...h.slice().reverse().map(([x,y])=>[(1-x)*w,y])];
 export const CREST={step:mir([[0,0],[.3,0],[.3,.36]]),bell:mir([[0,0],[.2,0],[.23,.18],[.28,.29],[.35,.32],[.38,.48],[.43,.6],[.5,.65]]),horn:mir([[0,.4],[.07,.4],[.07,0]]),peak:mir([[0,0],[.2,0],[.5,.5]]),twin:mir([[0,0],[.08,0],[.13,.32],[.25,.32],[.3,0]])};
-export function crest(K,F,q,y,c,t){const P=F.P;for(let i=0;i<q.length-1;i++){const[a,p]=q[i],[b,s]=q[i+1];if(b-a>.001&&(p>.001||s>.001)){K.quad(P(a,y-.02,0),P(b,y-.02,0),P(b,y+s,0),P(a,y+p,0),c);K.quad(P(b,y-.02,-.22),P(a,y-.02,-.22),P(a,y+p,-.22),P(b,y+s,-.22),shade(c,.85))}
+export function crest(K,F,q,y,c,t){const P=F.P;for(let i=0;i<q.length-1;i++){const[a,p]=q[i],[b,s]=q[i+1];if(b-a>.001&&(p>.001||s>.001)){K.quad(P(a,y-.02,0),P(b,y-.02,0),P(b,y+s,0),P(a,y+p,0),c);if(!lite.on)K.quad(P(b,y-.02,-.22),P(a,y-.02,-.22),P(a,y+p,-.22),P(b,y+s,-.22),shade(c,.85))}
     K.quad(P(a,y+p,.08),P(b,y+s,.08),P(b,y+s+.07,.08),P(a,y+p+.07,.08),t,2);K.quad(P(a,y+p+.07,.08),P(b,y+s+.07,.08),P(b,y+s+.07,-.28),P(a,y+p+.07,-.28),t,2)}}
 export function lantern(K,F,u,y,on){K=K.d||K;bx(K,F,u-.07,u+.07,y-.04,y+.26,0,.03,IRON,2);bx(K,F,u-.055,u+.055,y,y+.2,.05,.16,on?LAMP:hex(0xb9b3a6),on?4:2);bx(K,F,u-.085,u+.085,y+.2,y+.235,.02,.2,IRON,2);if(on)glow(K,F,u,y+.02,.045,1.25)}
 export const GREEN=[0x55672f,0x6d7d3a,0x47583a,0x7d8a4c,0x5c6f52].map(hex),BLOOM=[0xd8566b,0xe9e4da,0xd98a3d,0xb06bb0,0xe3c24f].map(hex);
 /** a shrub as one sees it from a skateboard: twigs with small leaves in bunches, dark leaves behind them, a few longer shoots; `top` colors the tips, a bright one makes blossoms. About as many triangles as kit.blob, but no smooth lump shows. All of it goes into K.d, the small parts */
 export function shrub(K, o, rx, ry, rz, col, top = col, seed = 1) {
+  if (lite.on) return K.bush(o, rx, ry, rz, col, top, seed);
   const L = K.d || K, m = (rx + ry + rz) / 3, n = Math.round(clampTo(3 + 22 * m, 5, 13)), each = m < .25 ? 4 : 5, bright = top[0] + top[2] * .7 > col[0] + col[1] + .16, r = i => rnd(seed * 131 + i), inner = shade(col, .36);
   const put = (P, nn, c, mat = 7) => { L.p.push(P[0], P[1], P[2]); L.n.push(nn[0], nn[1], nn[2]); L.c.push(c[0], c[1], c[2]); L.m.push(mat); };
   // the shade inside: big dark leaves every which way, matte, so that they never glow against the sun and no round lump shows between the bright ones
@@ -42,8 +59,10 @@ export function shrub(K, o, rx, ry, rz, col, top = col, seed = 1) {
       for (const [x, y, z] of [[0, 0, .50], [.45, -1, .95], [1, 0, 1.25], [.55, 1, .90]]) put([P[0] + A[0] * ll * x + T[0] * ww * y, P[1] + (f ? l * .5 : 0) + A[1] * ll * x + T[1] * ww * y, P[2] + A[2] * ll * x + T[2] * ww * y], NN, shade(C, z)); L.i.push(k0, k0 + 1, k0 + 2, k0, k0 + 2, k0 + 3); } }
 }
 /** a vine that climbs a wall from the ground at u up to `top`, as wide as `wide`: bougainvillea or ivy. It hugs the wall and thins out upward */
-export function vine(K, F, u, top, wide, seed, low = 0) { const r = k => rnd(seed * 83 + k), g = GREEN[r(1) * 5 | 0], b = r(2) < .6 ? BLOOM[r(3) * 5 | 0] : shade(g, 1.6), n = Math.round(4 + (top - low) * wide * .9), nx = Math.abs(F.n[0]), nz = Math.abs(F.n[2]), D = K.d || K; bx(D, F, u - .04, u + .04, low - .4, lerp(low, top, .55), .02, .09, hex(0x5a4636), 2); for (let k = 0; k < n; k++) { const e = (k + .5 * r(20 + k)) / n, y = lerp(low + .2, top, e ** .85), w = wide * (.28 + .72 * Math.sin(Math.PI * Math.min(1, e * .75 + .22))), x = u + (r(40 + k) - .5) * w, z = .26 + .20 * r(60 + k); shrub(D, F.P(x, y, .10), z * (1.35 - .95 * nx), z * .95, z * (1.35 - .95 * nz), g, b, seed + k); } }
-export function flowerBox(K,F,u0,u1,y,seed){K=K.d||K;bx(K,F,u0,u1,y-.2,y,.02,.24,hex(0x7b5a45),2);const n=Math.max(2,Math.round((u1-u0)/.32));for(let i=0;i<n;i++)shrub(K,F.P(lerp(u0,u1,(i+.5)/n),y-.04,.14),.19,.2+.1*rnd(seed+i),.15,GREEN[seed%5],BLOOM[(seed>>2)%5],seed+i)}
+export function vine(K, F, u, top, wide, seed, low = 0) { const r = k => rnd(seed * 83 + k), g = GREEN[r(1) * 5 | 0], b = r(2) < .6 ? BLOOM[r(3) * 5 | 0] : shade(g, 1.6), n = Math.round(4 + (top - low) * wide * .9), nx = Math.abs(F.n[0]), nz = Math.abs(F.n[2]), D = K.d || K; bx(D, F, u - .04, u + .04, low - .4, lerp(low, top, .55), .02, .09, hex(0x5a4636), 2);
+  if (lite.on) { for (let k = 0, m = Math.round(9 + (top - low) * wide * 3.2); k < m; k++) { const e = (k + r(20 + k)) / m, y = lerp(low + .1, top, e ** .85), x = u + (r(40 + k) - .5) * wide * (.28 + .72 * Math.sin(Math.PI * Math.min(1, e * .75 + .22))), z = .08 + .12 * r(60 + k), t = r(80 + k) * 6.283, f = r(100 + k) < .3, l = (f ? .09 : .18) * (.8 + .6 * r(120 + k)), c = Math.cos(t) * l, q = Math.sin(t) * l, C = f ? b : shade(g, .6 + .7 * r(140 + k)); D.quad(F.P(x - c, y - q, z * .5), F.P(x + q * .6, y - c * .6, z), F.P(x + c, y + q, z), F.P(x - q * .6, y + c * .6, z * .7), C, 7, shade(C, 1.25)); } return; }   // the light version: single leaves on the wall
+  for (let k = 0; k < n; k++) { const e = (k + .5 * r(20 + k)) / n, y = lerp(low + .2, top, e ** .85), w = wide * (.28 + .72 * Math.sin(Math.PI * Math.min(1, e * .75 + .22))), x = u + (r(40 + k) - .5) * w, z = .26 + .20 * r(60 + k); shrub(D, F.P(x, y, .10), z * (1.35 - .95 * nx), z * .95, z * (1.35 - .95 * nz), g, b, seed + k); } }
+export function flowerBox(K,F,u0,u1,y,seed){K=K.d||K;bx(K,F,u0,u1,y-.2,y,.02,.24,hex(0x7b5a45),2);const n=Math.max(2,Math.round((u1-u0)/(lite.on?.5:.32)));for(let i=0;i<n;i++)shrub(K,F.P(lerp(u0,u1,(i+.5)/n),y-.04,.14),lite.on?.28:.19,.2+.1*rnd(seed+i),.15,GREEN[seed%5],BLOOM[(seed>>2)%5],seed+i)}
 
 /* ---------- 5. HOUSE FRONTS [COPY]: year built picks the style, the record gives width, height and stories ---------- */
 const satur=(h,k)=>{const c=hex(h),l=(Math.max(...c)+Math.min(...c))/2;return c.map(x=>l+(x-l)*k)};
@@ -66,7 +85,7 @@ export function front(K,F,w,h,yr,seed,c,flip,alt=seed&3){const r=k=>rnd(seed*97+
     else{if(!box&&!airy)wins.push({...at(.6,.6+w*.4),y0:y+.8,y1:y+2.15,d:.12,cols:2,rows:1});wins.push({...at(w-2.4,w-.7),y0:y+.8,y1:y+2.15,d:.12,cols:2,rows:1})}
     if(airy){const n=style==='barrel'?3:2,g=(B1-B0)/n;for(let k=0;k<n;k++)wins.push({...at(B0+g*k+(n>2?.10:.02),B0+g*(k+1)-(n>2?.10:.02)),y0:y+.16,y1:y+2.22,d:.2,arch:n>2?.8:0,cols:n>2?1:2,rows:n>2?4:1,tall:1})}   // tall windows on a small balcony
     if(stair&&w>7.2&&r(12+f)<.55)wins.push({...at(w-2.72,w-2.3),y0:y+.95,y1:y+1.85,d:.14,cols:1,rows:3})}
-  holes.push(...wins);wall(K,F,0,w,-2,top,holes,c);garage(K,F,g,r(4)<.72?t:r(4)<.86?hex(0x8a6a50):shade(c,.72),r(5));
+  holes.push(...wins);wall(K,F,0,w,-2,top,holes,c,true);garage(K,F,g,r(4)<.72?t:r(4)<.86?hex(0x8a6a50):shade(c,.72),r(5));
   bx(K,F,g.u0-.1,g.u1+.1,g.y1,g.y1+.13,0,.06,t,2);const dc=DOOR[r(13)*DOOR.length|0],mid=(e.u0+e.u1)/2;
   if(stair){   // fourteen risers climb into a deep arched recess, so the flight barely touches the sidewalk
     const n=14,rise=Z/n,w0=1.02,tr=.21,sc=hex(r(14)<.3?0xa0644e:0xbdb4a8);for(let k=0;k<n;k++){const y=rise*k,q=w0-k*tr;K.quad(P(e.u0,y-(k?0:.5),q),P(e.u1,y-(k?0:.5),q),P(e.u1,y+rise,q),P(e.u0,y+rise,q),shade(sc,.7));K.quad(P(e.u0,y+rise,q),P(e.u1,y+rise,q),P(e.u1,y+rise,k<n-1?q-tr:-e.d),P(e.u0,y+rise,k<n-1?q-tr:-e.d),sc)}
@@ -80,7 +99,7 @@ export function front(K,F,w,h,yr,seed,c,flip,alt=seed&3){const r=k=>rnd(seed*97+
   if(airy)for(let f=0;f<floors;f++){const b=at(B0-.06,B1+.06);balcony(K,F,b.u0,b.u1,Z+f*2.9+.02,style==='barrel'?.42:.78,style==='barrel'?t:shade(c,.9),seed+f)}
   for(let f=0;f<floors&&bay;f++){const y=Z+f*2.9,b=at(B0,B1),cu=(b.u0+b.u1)/2,hw=(b.u1-b.u0)/2,yT=Math.min(roof+.1,y+2.75),pts=style==='barrel'?[-1,-.74,-.27,.27,.74,1].map(s=>[cu+hw*s,.92*Math.sqrt(Math.max(0,1-(s*.93)**2))*.95-.02]):box||alt===2?[[cu-hw,0],[cu-hw,.58],[cu+hw,.58],[cu+hw,0]]:[[cu-hw,0],[cu-hw*.62,.68],[cu+hw*.62,.68],[cu+hw,0]];
     for(let k=0;k<pts.length-1;k++){const A=P(pts[k][0],0,pts[k][1]),B=P(pts[k+1][0],0,pts[k+1][1]),l=Math.hypot(B[0]-A[0],B[2]-A[2]),rr=[(B[0]-A[0])/l,0,(B[2]-A[2])/l],f2=frame(A,rr,[-rr[2],0,rr[0]]);const m=.13,q={u0:m,u1:l-m,y0:y+.62,y1:y+2.12,d:.12,arch:style==='barrel'&&r(9)<.6?.5:0};
-      if(l>.55){wall(K,f2,0,l,y-.05,yT,[q],c);windowIn(K,f2,q,t,l>1.6?3:l>.9?2:1,style==='mixed'?3:box?1:2,seed,lit(20+f*7))}else wall(K,f2,0,l,y-.05,yT,[],c);
+      if(l>.55){wall(K,f2,0,l,y-.05,yT,[q],c,true);windowIn(K,f2,q,t,l>1.6?3:l>.9?2:1,style==='mixed'?3:box?1:2,seed,lit(20+f*7))}else wall(K,f2,0,l,y-.05,yT,[],c);
       K.quad(P(pts[k][0],y-.05,0),P(pts[k+1][0],y-.05,0),P(pts[k+1][0],y-.05,pts[k+1][1]),P(pts[k][0],y-.05,pts[k][1]),shade(c,.55));K.quad(P(pts[k][0],yT,pts[k][1]),P(pts[k+1][0],yT,pts[k+1][1]),P(pts[k+1][0],yT,0),P(pts[k][0],yT,0),shade(c,.9))}
     bx(K,F,b.u0-.05,b.u1+.05,y-.22,y-.05,0,.16,t,2);for(const u of[cu-hw*.55,cu+hw*.55])bx(K,F,u-.08,u+.08,y-.5,y-.05,0,.4,t,2);if(!f&&r(16)<.35)flowerBox(K,F,cu-hw*.45,cu+hw*.45,y+.5,seed+3)}
   bx(K,F,w-.15,w-.07,-.3,roof,0,.08,shade(c,.8),2);   // downpipe on the party line
@@ -98,11 +117,11 @@ export function front(K,F,w,h,yr,seed,c,flip,alt=seed&3){const r=k=>rnd(seed*97+
   return(g.u0+g.u1)/2}
 /** a small balcony: a slab on two brackets, an iron rail with thin bars, sometimes a plant pot or a towel over the rail */
 export function balcony(K,F,u0,u1,y,out,c,seed){const D=K.d||K,r=k=>rnd(seed*43+k);bx(K,F,u0,u1,y-.10,y+.02,0,out,c,2);for(const u of[u0+.35,u1-.35])bx(D,F,u-.05,u+.05,y-.34,y-.10,0,out*.7,shade(c,.85),2);const H=y+.94,bar=(a,b,w0,w1,h=.035)=>bx(D,F,a,b,H-h,H,w0,w1,IRON,2);bar(u0,u1,out-.05,out-.015);bar(u0,u0+.035,0,out);bar(u1-.035,u1,0,out);bx(D,F,u0,u1,y+.10,y+.125,out-.045,out-.02,IRON,2);
-  const n=Math.round((u1-u0)/.15);for(let k=0;k<=n;k++){const u=lerp(u0+.012,u1-.012,k/n);bx(D,F,u-.008,u+.008,y+.02,H-.03,out-.04,out-.024,IRON,2)}for(const u of[u0,u1-.02])for(let k=1;k<4;k++){const z=out*k/4;bx(D,F,u,u+.018,y+.02,H-.03,z-.008,z+.008,IRON,2)}
+  const n=Math.round((u1-u0)/(lite.on?.30:.15));for(let k=0;k<=n;k++){const u=lerp(u0+.012,u1-.012,k/n);bx(D,F,u-.008,u+.008,y+.02,H-.03,out-.04,out-.024,IRON,2)}for(const u of[u0,u1-.02])for(let k=1;k<4;k++){const z=out*k/4;bx(D,F,u,u+.018,y+.02,H-.03,z-.008,z+.008,IRON,2)}
   if(r(1)<.45){const u=lerp(u0+.4,u1-.4,r(2)),g=GREEN[r(3)*5|0];bx(D,F,u-.15,u+.15,y+.02,y+.30,out-.40,out-.10,hex(0xa8593a),2);shrub(D,F.P(u,y+.36,out-.25),.26,.30,.24,g,r(4)<.5?BLOOM[r(5)*5|0]:shade(g,1.5),seed)}if(r(6)<.35){const u=lerp(u0+.4,u1-.9,r(7)),q=[0xc9d6d8,0xd98a6a,0x7fa0a8,0xe6d9b8].map(hex)[r(8)*4|0];bx(D,F,u,u+.5,H-.52,H+.012,out-.06,out-.002,q,2)}}
 /** a square bay on a side wall, one per story, stacked: front pane, two narrow side panes, a sill board, a little roof */
 function wallBay(K,F,u,hw,fl,roof,c,t,seed,lit){const P=F.P,out=.56;for(let f=0;f<fl;f++){const y=2.72+f*2.9,yT=f<fl-1?y+2.9:Math.min(roof+.12,y+2.7),pts=[[u-hw,0],[u-hw,out],[u+hw,out],[u+hw,0]];
-    for(let k=0;k<3;k++){const A=P(pts[k][0],0,pts[k][1]),B=P(pts[k+1][0],0,pts[k+1][1]),l=Math.hypot(B[0]-A[0],B[2]-A[2]),rr=[(B[0]-A[0])/l,0,(B[2]-A[2])/l],f2=frame(A,rr,[-rr[2],0,rr[0]]),q={u0:.12,u1:l-.12,y0:y+.62,y1:y+2.06,d:.11};wall(K,f2,0,l,y,yT,[q],c);windowIn(K,f2,q,t,k===1&&hw>.8?3:1,2,seed+f*5+k,lit(70+f*3))}
+    for(let k=0;k<3;k++){const A=P(pts[k][0],0,pts[k][1]),B=P(pts[k+1][0],0,pts[k+1][1]),l=Math.hypot(B[0]-A[0],B[2]-A[2]),rr=[(B[0]-A[0])/l,0,(B[2]-A[2])/l],f2=frame(A,rr,[-rr[2],0,rr[0]]),q={u0:.12,u1:l-.12,y0:y+.62,y1:y+2.06,d:.11};wall(K,f2,0,l,y,yT,[q],c,true);windowIn(K,f2,q,t,k===1&&hw>.8?3:1,2,seed+f*5+k,lit(70+f*3))}
     if(!f){K.quad(P(u-hw,y,0),P(u+hw,y,0),P(u+hw,y,out),P(u-hw,y,out),shade(c,.5));for(const s of[-1,1])bx(K,F,u+s*hw*.6-.07,u+s*hw*.6+.07,y-.42,y,0,.34,t,2)}bx(K,F,u-hw-.05,u+hw+.05,y+.40,y+.50,0,out+.06,t,2)}
   const y=Math.min(roof+.12,2.72+(fl-1)*2.9+2.7);bx(K,F,u-hw-.1,u+hw+.1,y,y+.12,0,out+.12,t,2)}
 /** an iron fire escape: a landing at every upper story, thin rails, ladders between them. Found on the bigger corner buildings */
@@ -117,7 +136,7 @@ export function streetWall(K,F,l,roof,seed,c,t,o={}){const r=k=>rnd(seed*61+k),P
     for(let f=0;f<fl;f++)if(m<3||r(i+f*13)>.07)hs.push({u0:u-wd,u1:u+wd,y0:3.32+f*2.9,y1:4.66+f*2.9,d:.15,cols:wd>.6?wcols||2:1,rows:wrows,arch:warch})}
     if(one&&!o.one&&r(40+i)<.85){if(!hs.some(q=>q.k&&q.u0<u+wd+.3&&q.u1>u-wd-.3))hs.push({u0:u-wd,u1:u+wd,y0:.95,y1:2.15,d:.14,cols:wd>.6?2:1,rows:2})}   /* a low house has its windows at street level */
     else if(r(40+i)<.5&&!hs.some(q=>q.k&&q.u0<u+.6&&q.u1>u-.6))hs.push({u0:u-.36,u1:u+.36,y0:1.25,y1:1.95,d:.14,cols:1,rows:1})}
-  wall(K,F,0,l,-2.5,2.7,hs.filter(q=>q.y0<2.7),low);wall(K,F,0,l,2.7,roof+.42,hs.filter(q=>q.y0>2.7),c);bx(K,F,0,l,2.64,2.80,0,.07,t,2);
+  wall(K,F,0,l,-2.5,2.7,hs.filter(q=>q.y0<2.7),low,true);wall(K,F,0,l,2.7,roof+.42,hs.filter(q=>q.y0>2.7),c,true);bx(K,F,0,l,2.64,2.80,0,.07,t,2);
   // the foot of the wall stands out a little and is darker; the top ends in two steps, or in a skirt of tiles
   {let u=0;for(const q of[...hs.filter(q=>q.k).sort((a,b)=>a.u0-b.u0),{u0:l,u1:l}]){if(q.u0-u>.15)bx(K,F,u,q.u0-(q.u0<l?.02:0),-.7,.44,0,.045,shade(low,.62),0);u=q.u1+.02}}
   if((L&&L.roof?/tiles|gable|hip|mansard/.test(L.roof):r(55)<.46)&&!o.tight)tiles(K,F,-.02,l+.02,roof+(slate?.80:.52),.02,slate?.58:.24,slate?.54:.44,L?.roofC??(slate?0x5f5852:undefined));else{bx(K,F,0,l,roof+.20,roof+.32,0,.07,t,2);bx(K,F,-.02,l+.02,roof+.32,roof+.48,0,.16,t,2);if(L?.roof==='battlement')for(let k=0,n=Math.max(3,Math.round(l/1.3)),b=l/(2*n-1);k<n;k++){bx(K,F,k*2*b,k*2*b+b,roof+.48,roof+.88,-.22,.02,c);bx(K,F,k*2*b-.03,k*2*b+b+.03,roof+.88,roof+.95,-.25,.06,t,2)}else if(L&&/stepped|curved|peak|horn|twin/.test(L.roof))crest(K,F,CREST[{stepped:'step',curved:'bell',horn:'horn',peak:'peak',twin:'twin'}[L.roof]](l),roof+.48,c,t)}

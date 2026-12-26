@@ -1,6 +1,7 @@
 // FRIDAY IN THE PARK: a paper lantern on a stick beside every roller, dark until the bike comes near, brighter if one rises from it in step; paper boats with candles that wander over Blue Heron Lake;
 // red lanterns under the pavilion's eaves, pale ones at the boathouse. All of it is built before the first picture and stays hidden on the other evenings. No lamp in the scene: paper that glows, soft cards of light, pools on the ground.
 //   const friday = makeFriday(way, world, lakes, {hang: [[x, y, z, red], ...]}); friday.update(dt, heard)
+import {LIGHT} from '../shared/device.js';
 import * as THREE from 'three/webgpu';
 import {Fn, uniform, vec2, vec3, float, attribute, varying, abs, max, min, step, mix, dot, length, normalize, pow, exp, sin, cos, clamp, smoothstep, cross, positionWorld, cameraPosition, faceDirection, modelViewProjection} from 'three/tsl';
 import {noi} from '../shared/noise.js';
@@ -66,6 +67,7 @@ const poolM = (() => { const m = new THREE.MeshBasicNodeMaterial({transparent: t
 /** a lantern beside every roller, and between two rows of them one about every forty meters; around the lake and up the hill, where the path shall glow behind the rider (moment 430), every twenty-two */
 const beside = tops => { const o = []; tops.forEach((top, k) => { const last = tops[k - 1], gap = top - last, dense = top < 800, n = k ? Math.round(gap / (dense ? 22 : 42)) : 1; for (let i = 1; i < n && gap > (dense ? 33 : 60); i++) o.push({top: last + gap * i / n}); o.push({top}); }); return o; };
 export function makeFriday(way, world, lakes, {hang = []} = {}) {
+  if (LIGHT) return {meshes: [], lanterns: [], boats: [], behind: {x: 0, y: -99, z: 0, lit: 0}, boatAt: () => [0, 0], wave() {}, leave() {}, update() {}};   // three programs of its own for one evening of the week: not in the light version
   const {park, roads, woods: {trees}} = world, climbs = beside(park.climbs.map(c => c.top)), some = []; for (let i = 0; i < trees.count; i++) if (trees.size[i]) some.push(i); const cell = new Map(), key = (x, z) => floor(x / 8) * 4096 + floor(z / 8); for (const i of some) { const k = key(trees.x[i], trees.z[i]); let l = cell.get(k); if (!l) cell.set(k, l = []); l.push(i); }
   const clear = (x, z) => { for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const i of cell.get(key(x + a * 8, z + b * 8)) ?? []) if (hypot(trees.x[i] - x, trees.z[i] - z) < (trees.kind[i] > 8 ? .85 * trees.size[i] : 1.05)) return false; return true; };
   // one beside every roller; those of one set stand on one side, so that they make a line

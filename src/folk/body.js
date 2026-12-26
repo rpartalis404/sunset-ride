@@ -17,6 +17,8 @@ const oct = (x, y, z) => { const l = abs(x) + abs(y) + abs(z) || 1; x /= l; y /=
 const b8 = c => round(sqrt(clamp01(c)) * 255), b6 = x => round(clamp01(x) * 63), u12 = x => round((min(2.047, max(-2.047, x)) + 2.047) * 1000);
 export class Shapes {
   constructor(cap = 1 << 16) { this.a = new Float32Array(cap * 8); this.n = 0; }
+  /** room for so many more, and not for one too many. The length fits whole lines of the picture of shapes (living.js), so that nothing has to be copied there */
+  grow(more) { const n = Math.ceil((this.n + more) / 1024) * 8192; if (n > this.a.length) { const b = new Float32Array(n); b.set(this.a.subarray(0, this.n * 8)); this.a = b; } }
   /** o: {x, y, z, nx, ny, nz, j0, j1, w (share of j1), look, c: [r, g, b], fold, rough, fuzz, dark, u, v} */
   put(o) {
     if ((this.n + 1) * 8 > this.a.length) { const b = new Float32Array(this.a.length * 2); b.set(this.a); this.a = b; }
@@ -94,9 +96,11 @@ const COLLARS = {   // a band around the neck, from the inside up and over: heig
 // the net of the hair, from the crown down. tip: tilt of the hat
 export const HATS = {beanie: '170 1 1|159 46 54|136 88 99|104 107 118|74 111 122|74 118 130|50 119 131|30 114 126|28 101 112', tall: '196 1 1|182 50 58|150 92 104|108 109 121|74 111 122|74 118 130|48 119 131|28 114 126|26 101 112', cap: '152 1 1|145 50 56|124 86 97|92 104 114|56 107 117|50 108 118|45 107 117|44 104 114|46 100 110', sun: '158 1 1|153 56 62|130 88 98|92 104 114|56 110 120|36 178 188|30 180 190|48 112 122|50 100 110', flat: '146 1 1|140 62 74|118 100 118|92 112 128|66 113 122|58 110 118|50 108 117|46 105 115|48 100 110', floppy: '156 1 1|150 54 62|128 86 97|94 102 112|58 108 118|30 206 218|24 210 222|46 112 122|50 100 110', top: '216 1 1|214 84 92|205 92 101|130 86 96|66 98 108|44 156 168|38 160 172|52 106 116|52 98 108'};
 
+/** what one has to know of somebody before the body itself is made: the measures, and how far the clothes stand out (as at the end of person) */
+export const frameOf = spec => { const T = TOPS[spec.top[0]]; return {D: measures({...spec, hang: spec.hang ?? T.hang}), fat: lerp(1, spec.wide ?? 1, .8) * lerp(.94, 1.10, clamp01((mm(T.rows)[7][1] - .150) / .062)) * (1 + (spec.belly ?? 0) * .12)}; };
 /* ---- making one person ---- */
 const FINGER = [[.072, .0300, .0400, .014], [.081, .0102, .0130, .017], [.076, -.0097, -.0135, .020], [.059, -.0290, -.0385, .024]];   // index to little finger: length, where it starts and ends across the palm, how far it hangs in
-const o = {x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, j0: 0, j1: 0, w: 0, look: 0, c: [1, 1, 1], fold: 0, rough: .9, fuzz: .4, dark: 0, u: 0, v: 0}, fresh = {j0: 0, j1: 0, w: 0, look: 0, fold: 0, rough: .92, fuzz: .45, dark: 0, u: 0, v: 0};
+const POOL = Array.from({length: PARTS.reduce((n, [, r, s]) => max(n, r * (s + 1)), 0)}, () => ({x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, j0: 0, j1: 0, w: 0, look: 0, c: null, fold: 0, rough: .92, fuzz: .45, dark: 0, u: 0, v: 0}));   // the corners of one part, used again for every part of everybody
 const bump = (a, b, k) => sin(a * 2.3 + k) * sin(b * 3.1 + k * 1.7) * .5 + sin(a * 4.1 - b * 1.3 + k * 2.9) * .5;   // a small unevenness, so that nothing looks turned on a lathe
 export function person(spec, shapes) {
   const d = measures({...spec, hang: spec.hang ?? TOPS[spec.top[0]].hang}), S = d[D.size], first = shapes.n, seed = spec.seed ?? 1, wide = spec.wide ?? 1, hip = d[D.hip], skin = hex(SKIN[spec.skin ?? 2]), dye = (c, k) => { const q = hex(typeof c === 'string' ? DYE[c] ?? HAIR[c] : c); return k ? shade(q, k) : q; };
@@ -104,8 +108,8 @@ export function person(spec, shapes) {
   const topLook = spec.tie ? 'print' : T.look, topRough = spec.tie ? 1 : T.sheen ? .55 : T.look === 'quilt' ? .62 : T.look === 'rubber' ? .5 : .93, topFuzz = T.look === 'quilt' ? .35 : T.look === 'rubber' ? .3 : .55, P = []; let turn = 0;
   // one part: at(i, j, t, o) says where a corner lies and what it is; the slopes follow from its neighbors
   const part = (name, at, {pole = 0, normal = null, flip = false, open = false} = {}) => {
-    const [is, R, N] = PARTS[turn++], w = N + 1; let n = 0; const Q = []; if (is !== name) throw new Error('part out of order: ' + name);
-    for (let i = 0; i < R; i++) for (let j = 0; j <= N; j++) { Object.assign(o, fresh, {c: topC}); const q = flip ? N - j : j; at(i, q, -PI / 2 + q / N * TAU, o); P[n * 3] = o.x; P[n * 3 + 1] = o.y; P[n * 3 + 2] = o.z; Q[n++] = {...o}; }
+    const [is, R, N] = PARTS[turn++], w = N + 1; let n = 0; const Q = POOL; if (is !== name) throw new Error('part out of order: ' + name);
+    for (let i = 0; i < R; i++) for (let j = 0; j <= N; j++) { const q = flip ? N - j : j, o = Q[n]; o.j0 = o.j1 = o.w = o.look = o.fold = o.dark = o.u = o.v = 0; o.rough = .92; o.fuzz = .45; o.c = topC; at(i, q, -PI / 2 + q / N * TAU, o); P[n * 3] = o.x; P[n * 3 + 1] = o.y; P[n * 3 + 2] = o.z; n++; }
     for (let i = 0; i < R; i++) for (let j = 0; j <= N; j++) {
       const k = i * w + j, q = Q[k]; if (normal) { normal(k, q); shapes.put(q); continue; }
       const a = (max(0, i - 1) * w + j) * 3, b = (min(R - 1, i + 1) * w + j) * 3, c = (i * w + (j ? j - 1 : open ? 0 : N - 1)) * 3, e = (i * w + (j < N ? j + 1 : open ? N : 1)) * 3, tx = P[b] - P[a], ty = P[b + 1] - P[a + 1], tz = P[b + 2] - P[a + 2]; let qx = P[e] - P[c], qy = P[e + 1] - P[c + 1], qz = P[e + 2] - P[c + 2];

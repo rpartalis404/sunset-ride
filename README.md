@@ -2,7 +2,7 @@
 
 ![Sutro Tower at sunset, the city below it, the Pacific behind](docs/start.jpg)
 
-**Play it at [sunsetride.online](https://sunsetride.online).** Free, in Chrome or Edge on a computer with a keyboard, nothing to install.
+**Play it at [sunsetride.online](https://sunsetride.online).** Free, on a computer, a tablet or a phone, nothing to install. At its best in Chrome or Edge on a computer with a keyboard.
 
 Skate from Sutro Tower down to the ocean, surf Ocean Beach, ride the mountain bike up through Golden Gate Park, past the museums and the Conservatory of Flowers, into a concert at Kezar Stadium. The real San Francisco, always at sunset or in the fog. No clock, no way to lose. Take your hands off and it rides by itself.
 
@@ -29,11 +29,29 @@ Pick skate, surf or bike, the rider and the sky, then press Space. Press Space a
 
 A Bluetooth controller works too: stick, A to jump, X B Y and the right shoulder for tricks.
 
+**On a phone or tablet:**
+
+| Finger | What it does |
+|---|---|
+| Left thumb | slide left or right to lean, up for faster, down for slower |
+| Right thumb | hold to sink, let go to jump. Longer hold, higher jump |
+| Swipe with the right thumb | a trick, one for each direction, other ones while the left thumb leans. Keep the thumb down after a swipe to hold a grab or a slide |
+| Drag in the sky | look around |
+| The two round buttons | take a picture (hold it for slow motion), pause |
+
+One thumb is enough: slide to lean, tap to jump. Sideways one sees more. With *Add to Home Screen* it opens like an app, without the browser's bars.
+
 **Things to slide on:** curbs, handrails, garden walls, benches, planters, logs, fountain rims, the wave's lip, and the roofs of parked cars (hold Space for a second, steer toward the row, let go).
 
 **Points:** every different thing in one flow multiplies: a jump, a flip, a slide, a carve. Landing square into something ends the flow, nothing else. The number can be switched off in the settings. The best five of each ride are kept in this browser.
 
 **Three settings to try first.** The key left of 1 opens sliders: *Higher jumps*, *Faster*, *Camera further back*. They are remembered.
+
+## Two versions
+
+The game looks for itself what a device can carry. In Chrome and Edge on a newer computer it is the **full** version: all three rides at once, and one evening flows into the next. Phones, tablets, older computers, Safari and Firefox get the **light** version: one ride at a time, fewer people, leaves and blades of grass, a simpler light. It looks like the same evening, loads much less, and draws with WebGL 2 where there is no WebGPU. The picture gets sharper or softer by itself so that it stays smooth.
+
+If the graphics of a device give up while it loads, the page starts again by itself with the next simpler version. The switch is in the settings: *Picture, Full or Light*. [sunsetride.online/check](https://sunsetride.online/check.html) shows what a device can do; it sends nothing anywhere.
 
 ## On your own computer
 

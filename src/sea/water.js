@@ -2,12 +2,14 @@
 //   const water = makeWater(light, pictures, picture, surf)      water.update(renderer)  before every picture while the sea is on    water.show(true | false)
 // Everything here is written in the wave's own frame (shape.js): x toward the beach, y up, z along the crest. The meshes carry the matrix that leads into the world. Only sky, haze and fog are asked with world directions: `out()`.
 import * as THREE from 'three/webgpu';
-import {Fn, If, Discard, float, int, ivec2, vec2, vec3, vec4, uniform, uniformArray, texture, textureLoad, varying, varyingProperty, attributeArray, instanceIndex, positionGeometry, positionWorld, positionView, cameraPosition, cameraProjectionMatrix, transformNormalToView, frontFacing, screenUV, screenSize, screenCoordinate, uv, hash, select, mix, smoothstep, asinh, dot, cross, normalize, length, exp, max, min, sin, cos, abs, sqrt, fract, fwidth} from 'three/tsl';
+import {Fn, If, Loop, Discard, attribute, float, int, ivec2, vec2, vec3, vec4, uniform, uniformArray, texture, textureLoad, varying, varyingProperty, attributeArray, instanceIndex, positionGeometry, positionWorld, positionView, cameraPosition, cameraProjectionMatrix, transformNormalToView, frontFacing, screenUV, screenSize, screenCoordinate, uv, hash, select, mix, smoothstep, asinh, dot, cross, normalize, length, exp, max, min, sin, cos, abs, sqrt, fract, fwidth} from 'three/tsl';
 import {scene, SUN, sunU, sunC, dayC, sun as lamp, sunThru, fogNow, fogC, fogU, clearU, haze, fogSee, skyNow} from '../shared/sky.js';
 import {lerp, ss} from '../shared/base.js';
 import {openSea} from '../world/far.js';
+import {airOver, fogOver} from '../shore/air.js';
 import {NK, NU, TABLE, SPLINE, rowOf, TIP, LIP, DRAW, PACE, LANDS, SEA, KEEP, WHOLE, CHOP, K1, CALM, ACROSS, PAST, past, now, line, base, X3, S3, wave, ahead} from './shape.js';
 import {LU, MURK} from './light.js';
+import {GL, LIGHT} from '../shared/device.js';
 /* ---------- numbers handed over once a picture ---------- */
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), un = v => uniform(v), T = un(0), high = un(2), curl = un(0), tube = un(.2), ox = un(0), flow = un(0), born = un(1), lineU = uniform(new THREE.Vector4()), pastU = uniformArray(new Array(PAST).fill(0), 'float');
 export const U = {T, high, curl, tube, ox, flow, born};
@@ -28,6 +30,11 @@ let noiseTex, slopeTex, spriteTex, lightTex; const tableTex = new THREE.DataText
 const noise = p => texture(noiseTex, p), slopes = p => texture(slopeTex, p).sub(.5), warp = a => Math.asinh((a + 1.5) / 2), LO = warp(-70), SC = (NK - 1) / (warp(45) - LO);
 const cellG = Fn(([r, u]) => {
   const y = r.clamp(0, NK - 1).toVar(), x = u.clamp(0, 1).mul(NU - 1).toVar(), j = y.floor().toInt().toVar(), i = x.floor().toInt().toVar(), sum = vec4(0).toVar();
+  if (LIGHT) {   // the same sum of sixteen places, as a loop: a shorter program
+    const cubic = f => vec4(f.oneMinus().pow3(), f.mul(3).sub(6).mul(f).mul(f).add(4), f.mul(-3).add(3).mul(f).add(3).mul(f).add(1), f.pow3()).div(6).toVar(), wy = cubic(y.fract().toVar()), wx = cubic(x.fract().toVar());
+    Loop({start: 0, end: 16, type: 'int'}, ({i: k}) => { const m = k.div(4).toVar(), n = k.sub(m.mul(4)).toVar(); sum.addAssign(textureLoad(tableTex, ivec2(i.add(n).sub(1).clamp(0, NU - 1), j.add(m).sub(1).clamp(0, NK - 1))).mul(wx.element(n)).mul(wy.element(m))); });
+    return sum;
+  }
   const w = f => SPLINE.map(([a, b, c, d]) => f.mul(d).add(c).mul(f).add(b).mul(f).add(a).div(6).toVar()), wy = w(y.fract().toVar()), wx = w(x.fract().toVar());
   for (let m = 0; m < 4; m++) for (let n = 0; n < 4; n++) sum.addAssign(textureLoad(tableTex, ivec2(i.add(n - 1).clamp(0, NU - 1), j.add(m - 1).clamp(0, NK - 1))).mul(wx[n]).mul(wy[m]));
   return sum;
@@ -40,7 +47,8 @@ const outAt = (x, s) => lineU.x.add(s.mul(lineU.y.add(s.mul(lineU.z.add(s.mul(li
 /** the same for a place of the world, for the near sea at the beach (shore/surf.js), which gives way along this line */
 export const outWorld = q => { const a = q.x.sub(base[0]), b = q.y.sub(base[1]), s = a.mul(S3[0]).add(b.mul(S3[1])), k = a.mul(X3[0]).add(b.mul(X3[1])); return lineU.x.add(s.mul(lineU.y.add(s.mul(lineU.z.add(s.mul(lineU.w)))))).sub(k).mul(ACROSS); };
 /** small waves for the near sea when the camera is down there: slopes from the same pictures as on the big wave */
-export const ripple = q => slopes(q.mul(vec2(.71, .52)).add(vec2(.1, T.mul(.05)))).xy.mul(.34).add(slopes(q.mul(vec2(.17, .14)).add(vec2(T.mul(.021), .3))).xy.mul(.34)).add(slopes(q.mul(vec2(1.9, 1.4)).add(vec2(T.mul(.09), T.mul(-.05)))).xy.mul(.16));
+/* the light version looks up two of the three */
+export const ripple = q => LIGHT ? slopes(q.mul(vec2(.71, .52)).add(vec2(.1, T.mul(.05)))).xy.mul(.42).add(slopes(q.mul(vec2(.17, .14)).add(vec2(T.mul(.021), .3))).xy.mul(.36)) : slopes(q.mul(vec2(.71, .52)).add(vec2(.1, T.mul(.05)))).xy.mul(.34).add(slopes(q.mul(vec2(.17, .14)).add(vec2(T.mul(.021), .3))).xy.mul(.34)).add(slopes(q.mul(vec2(1.9, 1.4)).add(vec2(T.mul(.09), T.mul(-.05)))).xy.mul(.16));
 /** the same for a corner that is moved by them (soak.js): there the picture's step of detail has to be named */
 export const rippleAt = q => { const at = (x, y, l, t) => texture(slopeTex, q.mul(vec2(x, y)).add(t)).level(l).sub(.5).xy; return at(.71, .52, 3.2, vec2(.1, T.mul(.05))).mul(.34).add(at(.17, .14, 1.5, vec2(T.mul(.021), .3)).mul(.34)).add(at(1.9, 1.4, 4.4, vec2(T.mul(.09), T.mul(-.05))).mul(.16)); };
 /** rings that run out from the surfer who sits in the water, around body and board (soak.js sets them): slope of the water at e, seen from the seat; b leads from the seat to the nose. ring(q): the same for a place of the world */
@@ -60,9 +68,11 @@ const crestG = a => textureLoad(tableTex, ivec2(0, rowG(a).round().toInt().clamp
 /** share of sunlight reaching a point in the air: does its ray to the sun clear the crest? */
 export const sunAtG = p => { const l = p.x.sub(high.mul(.3)).max(0).div(sun.x.negate().max(.05)); return max(smoothstep(-.5, .7, p.y.add(sun.y.mul(l)).sub(crestG(aheadG(p.z.add(sun.z.mul(l)))))), smoothstep(-.05, .05, sun.x)); };   // a sun that shines in from the front reaches everything
 /* ---------- the sheet ---------- */
-const DS = .14, FRAY = .24, center = un(0), rows = [], cols = [];   // column spacing near the lip (m), how deep its edge frays (wave heights)
-for (const [from, to, n] of [[-1, 0, 16], [0, .17, 11], [.17, .53, 34], [.53, LIP, 14], [LIP, .65, 14], [.65, .82, 22], [.82, 1, 10], [1, 2, 36]]) for (let i = 0; i < n; i++) rows.push(from + (to - from) * i / n);
-for (let x = -32; x < 14; x += x > -15 && x < 5 ? DS : DS * 2) cols.push(x); for (let i = 1, d = DS * 2, x = 0; i <= 69; i++) { d *= 1.105; x += d; cols.push(14 + x); cols.unshift(-32 - x); }
+const DS = LIGHT ? .32 : .14, FRAY = .24, center = un(0), rows = [], cols = [];   // column spacing near the lip (m), how deep its edge frays (wave heights)
+// how many rows each piece of the profile gets: flat water behind, its foot, the face, the lip twice, the back, its end, flat water in front. The light version has a quarter of the corners
+const PARTS = LIGHT ? [8, 6, 16, 7, 7, 11, 5, 14] : [16, 11, 34, 14, 14, 22, 10, 36], EDGES = [-1, 0, .17, .53, LIP, .65, .82, 1, 2]; export const FLAT = [PARTS[0], PARTS[7]];   // FLAT: rows of the two flat pieces (soak.js)
+PARTS.forEach((n, k) => { const from = EDGES[k], to = EDGES[k + 1]; for (let i = 0; i < n; i++) rows.push(from + (to - from) * i / n); }); const [TAIL, GROW] = LIGHT ? [37, 1.2] : [69, 1.105];
+for (let x = -32; x < 14; x += x > -15 && x < 5 ? DS : DS * 2) cols.push(x); for (let i = 1, d = DS * 2, x = 0; i <= TAIL; i++) { d *= GROW; x += d; cols.push(14 + x); cols.unshift(-32 - x); }
 const NR = rows.length, COUNT = NR * cols.length, grid = attributeArray(COUNT, 'vec2'), skin = attributeArray(COUNT, 'vec4'), skinN = attributeArray(COUNT, 'vec4');
 cols.forEach((x, i) => rows.forEach((v, j) => grid.value.array.set([x, v], (i * NR + j) * 2)));
 /** the two columns of the sheet's net between which a place s along the crest lies: far from the break they stand meters apart (soak.js) */
@@ -80,11 +90,11 @@ export function leaveTrack(s, u, t = now.t) {
 export const noTrack = () => { trackAt.value = -1e4; last = null; };
 
 export function makeWater(light, pictures, picture) {
-  [noiseTex, slopeTex, spriteTex] = pictures.map((d, i) => { const t = new THREE.DataTexture(d, 512, 512); if (i < 2) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; } t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = t.needsUpdate = true; return t; });
+  [noiseTex, slopeTex, spriteTex] = pictures.map((d, i) => { const t = new THREE.DataTexture(d, 512, 512); if (i < 2) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = LIGHT ? 2 : 4; } t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = t.needsUpdate = true; return t; });
   lightTex = new THREE.DataTexture(light.data, LU, NK, THREE.RGBAFormat, THREE.HalfFloatType); lightTex.minFilter = lightTex.magFilter = THREE.LinearFilter; lightTex.needsUpdate = true;
-  const layWater = [
-    Fn(() => {   // first every point
-      const g = grid.element(instanceIndex), s = g.x.add(center).toVar(), u = g.y.toVar(), a = squeezeG(aheadG(s)).toVar(), p = waveG(s, u, T, curl).toVar(), w = heap(a, u).toVar(), lump = float(0).toVar(), push = vec2(0).toVar();
+  /** the point of the sheet at s along the crest and u on the profile, with everything that swells and frays: {p: x, y, s, q before the push, push, lump} */
+  const point = (s, u) => {
+      const a = squeezeG(aheadG(s)).toVar(), p = waveG(s, u, T, curl).toVar(), w = heap(a, u).toVar(), lump = float(0).toVar(), push = vec2(0).toVar();
       If(w.greaterThan(.001), () => {   // white water swells outward in rounded lumps
         lump.assign(noise(lumpUV(s, p.w, .085, 2.6)).level(1).r.mul(.66).add(noise(lumpUV(s, p.w, .19, 1.2)).level(1.5).r.mul(.34)).sub(.3).mul(w)); push.assign(normalize(vec2(p.x.sub(high.mul(.2)), p.y.add(high.mul(.3)))).mul(lump).mul(min(1.25, high.mul(.55))));
       });
@@ -94,6 +104,11 @@ export function makeWater(light, pictures, picture) {
         push.assign(dir.mul(reach).mul(exp(sq(near.div(.021)).negate())));
         lump.assign(dot(waveG(s, float(LIP), T, curl).xy.sub(p.xy).sub(push), dir).add(reach).div(flying.mul(high).mul(FRAY)).clamp(0, 1).sub(1));
       });
+      return {p, push, lump};
+  };
+  const SELF = GL || LIGHT, layWater = SELF ? [] : [
+    Fn(() => {   // first every point
+      const g = grid.element(instanceIndex), s = g.x.add(center).toVar(), u = g.y.toVar(), {p, push, lump} = point(s, u);
       skin.element(instanceIndex).assign(vec4(p.xy.add(push), p.zw)); skinN.element(instanceIndex).w.assign(lump);
     })().compute(COUNT),
     Fn(() => {   // then normals from the neighbors, so lumps and tongues are lit too
@@ -101,7 +116,13 @@ export function makeWater(light, pictures, picture) {
       skinN.element(instanceIndex).xyz.assign(normalize(cross(at(i, j.add(1).min(NR - 1)).sub(at(i, j.sub(1).max(0))), at(i.add(1).min(cols.length - 1), j).sub(at(i.sub(1).max(0), j)))));
     })().compute(COUNT)];
   const M = new THREE.MeshBasicNodeMaterial({side: THREE.DoubleSide, fog: false}); M.lights = false;   // its inner side shows through the frayed lip. No lights, or ambient occlusion darkens the reflections too
-  const skinA = skin.toAttribute(), normA = skinN.toAttribute(), vP = varying(skinA.xyz, 'vWaveP'), vN = varying(normA.xyz, 'vWaveN'), vW = varying(vec4(squeezeG(aheadG(skinA.z)), grid.toAttribute().y, skinA.w, normA.w), 'vWaveW');
+  // WebGL cannot read a neighbor out of a buffer that it has just worked out: there every corner of the net works out itself and its four neighbors. The light version does so everywhere, with two neighbors: two programs less to translate at the start
+  const here = SELF ? (() => {
+    const spot = Fn(([s, u]) => { const {p, push, lump} = point(s, u); return vec4(p.xy.add(push), p.w, lump); }, {s: 'float', u: 'float', return: 'vec4'}), at = positionGeometry, gap = attribute('gap', 'vec4');
+    const s = at.x.add(center), u = at.y, whole = spot(s, u).toVar(), on = (ds, du) => { const q = spot(s.add(ds), u.add(du)); return vec3(q.xy, s.add(ds)); };
+    return {skin: vec4(whole.xy, s, whole.z), norm: vec4(normalize(LIGHT ? cross(on(0, gap.w).sub(vec3(whole.xy, s)), on(gap.y, 0).sub(vec3(whole.xy, s))) : cross(on(0, gap.w).sub(on(0, gap.z.negate())), on(gap.y, 0).sub(on(gap.x.negate(), 0)))), whole.w), u};
+  })() : {skin: skin.toAttribute(), norm: skinN.toAttribute(), u: grid.toAttribute().y};
+  const skinA = here.skin, normA = here.norm, vP = varying(skinA.xyz, 'vWaveP'), vN = varying(normA.xyz, 'vWaveN'), vW = varying(vec4(squeezeG(aheadG(skinA.z)), here.u, skinA.w, normA.w), 'vWaveW');
   M.positionNode = skinA.xyz.sub(vec3(0, smoothstep(98, 80, outAt(skinA.x, skinA.z)).mul(.75), 0)); M.normalNode = transformNormalToView(normalize(vN)); const skyW = d => skyNow(normalize(out(d)));
   M.colorNode = Fn(builder => {
     const a = vW.x, u = vW.y, q = vW.z, lump = vW.w, P = vP, s = P.z, off = outAt(P.x, P.z).toVar(); Discard(off.lessThan(72));   // toward the beach the near sea lies on top and takes over, grain by grain; this one slips under it and ends there
@@ -153,15 +174,53 @@ export function makeWater(light, pictures, picture) {
     const far = smoothstep(340, 1100, dist).toVar(); If(far.greaterThan(0), () => { c.assign(mix(c, openSea(wV, dist, positionWorld.xz), far)); });
     return c;
   })();
+  /* THE LIGHT VERSION of the same water: the same light through the wave, the same foam in the same places, with a third of the pictures to look things up in: two sizes of ripples instead of four, less grain in the foam, no rings around the surfer */
+  if (LIGHT) M.colorNode = Fn(() => {
+    const a = vW.x, u = vW.y, q = vW.z, lump = vW.w, P = vP, s = P.z, off = outAt(P.x, P.z).toVar(); Discard(off.lessThan(72));
+    const E = eye.sub(P).toVar(), dist = length(E).toVar(), V = E.div(dist).toVar(), D = V.negate(), N0 = normalize(vN).mul(select(frontFacing, 1, -1)).toVar();
+    const lit = texture(lightTex, vec2(u.add(.5).div(1.6).mul(LU - 1).add(.5).div(LU), asinh(a.add(1.5).div(2)).sub(LO).mul(SC).add(.5).div(NK))).toVar(), stood = born.mul(fade(60, 120, off)); lit.assign(mix(vec4(1, 1, 0, 0), lit, stood)); const open = lit.g, look = dot(D, sun).max(0).toVar();
+    const m = vec2(s, q.sub(flow)).toVar(), face = fade(.16, .26, u).mul(fade(.80, .60, u)).mul(fade(34, 8, a)).mul(born).toVar(), mx = m.dFdx().toVar(), my = m.dFdy().toVar(), tile = (x, y, shift = 0) => noise(m.mul(vec2(x, y)).add(shift)).grad(mx.mul(vec2(x, y)), my.mul(vec2(x, y)));   // how much of the picture one pixel covers is said aloud: inside an If Safari guesses it wrong and pulls the foam into long lines
+    const Ts = normalize(vec3(0, 0, 1).sub(N0.mul(N0.z))).toVar(), Tq = cross(Ts, N0).toVar(), bump = g => N0.sub(Ts.mul(g.x)).sub(Tq.mul(g.y)).normalize();
+    const r3 = slopes(m.mul(vec2(.71, .52)).add(vec2(.1, T.mul(.05)))).xy.toVar(), N = bump(slopes(m.mul(vec2(.15, .125)).add(vec2(T.mul(.021), .3))).xy.mul(.62).add(r3.mul(.46)).mul(mix(1, .42, face))).toVar(), nv = dot(N, V).clamp(.03, 1).toVar(), streaks = tile(.23, .042, .1).toVar();
+    If(lump.lessThan(0), () => { Discard(streaks.b.mul(.5).add(tile(.71, .12).b.mul(.5)).add(lump.add(1).mul(1.5)).lessThan(1.2)); });   // the edge of the lip thins out into threads
+    const water = lit.r.max(1e-6).log().mul(-1 / MURK).mul(high).add(select(frontFacing, 0, 1)).mul(mix(1, streaks.a.mul(.66).add(streaks.g.mul(.44)).add(.45), face)).toVar(), deep = max(water, fade(-.3, .1, dot(N0, sun)));
+    const through = exp(vec3(1.8, .64, .86).mul(deep).negate()).toVar(), direct = exp(water.mul(-3.2)).toVar(), glow = GLOW.mul(through.mul(.82).add(through.y.mul(.13))).mul(look.pow(4).mul(1.15).add(.3)), streak = mix(1, streaks.g.mul(1.5).add(.25), face);
+    const body = SKY.mul(vec3(.017, .042, .038).mul(open).add(vec3(.005, .016, .016)).mul(face.mul(.5).add(1)).mul(streak)).add(glow.mul(mix(.06, 1, face))).toVar();
+    const sheer = fade(.06, .004, abs(u.sub(LIP))).mul(fade(.7, -.6, a)).mul(fade(-3.3, -2.3, a)).mul(streak.clamp(.3, 1)).mul(born).toVar();
+    const R0 = D.reflect(N).toVar(), R = normalize(vec3(R0.x, abs(R0.y).add(.02).add(fade(22, 88, dist).mul(smoothstep(.75, 1, nv.oneMinus())).mul(.075)), R0.z)).toVar(), seen = vec3(lit.b, sqrt(lit.b.mul(lit.b).add(lit.a.mul(lit.a)).oneMinus().max(0)), lit.a), cone = open.mul(1.35).oneMinus().clamp(-.6, 1).toVar();
+    const sky = skyW(mix(R, D, smoothstep(0, .2, sheer))).toVar(); body.assign(mix(body, sky.mul(vec3(.9, .85, .85)).add(glow.mul(.4)), sheer.mul(.7)));   // one look at the sky: where the lip is thin what stands behind it, everywhere else what the water mirrors
+    const c = mix(body, mix(body.mul(1.5).add(.004), sky, smoothstep(cone.sub(.35), cone.add(.35), dot(R, seen))), nv.oneMinus().pow(5).mul(.92).add(.02).mul(select(frontFacing, 1, 0))).toVar();
+    const nh = dot(N, normalize(V.add(sun))).max(0), w2 = fade(4, 160, dist).mul(.011).add(.002), c2 = nh.mul(nh).max(.02); c.addAssign(SUNLIGHT.mul(exp(c2.oneMinus().div(c2).div(w2).negate()).div(w2.mul(c2).mul(c2)).mul(.02).min(12)).mul(direct));
+    // foam: how much of it is worked out exactly as in the full version, so it lies in the same places
+    const w = heap(a, u).toVar(), since = float(LANDS).sub(a).mul(high).div(PACE).toVar(), age = q.sub(high).max(0).div(DRAW), patch = tile(.027, .021).a.toVar(), front = fade(.72, .60, u);
+    const lip = fade(1.2, -.6, a).mul(fade(-7, -5, a)).mul(fade(.075, 0, abs(u.sub(.605)))).mul(born), ball = fade(-3.2, -5.2, a).mul(front).mul(fade(.12, .24, u)).mul(born), flecks = fade(.45, .95, patch).mul(.3).mul(fade(150, 50, dist));
+    const trail = fade(0, .7, since.sub(age)).mul(fade(.62, .72, u)).mul(exp(age.mul(-.15))).mul(patch.mul(.25).add(.9)).mul(born), wash = fade(.1, .8, since).mul(fade(.30, .16, u)).mul(fade(-.12, .10, u)).mul(.5).mul(born);
+    const ti = trackAt.sub(s).mul(2).toVar(), wake = float(0).toVar(); If(ti.greaterThan(-1).and(ti.lessThan(TRACK - 6)), () => { const at = n => { const k = s.mul(2).floor().add(n); return track.element(k.sub(k.div(TRACK).floor().mul(TRACK)).toInt()); }, along = mix(at(0), at(1), s.mul(2).fract()); wake.assign(fade(-.8, 1, ti).mul(fade(TRACK - 6, 8, ti)).mul(exp(sq(m.y.sub(along).div(ti.max(0).mul(.022).add(.14))).negate())).mul(front)); });
+    const drawn = max(fade(-6, -2, a).mul(fade(13, 2, a)).mul(fade(.10, .28, u)).mul(front).mul(fade(.15, .75, patch).mul(.26).add(.2)).mul(born), lip.mul(.7)).toVar();
+    const falls = fade(1.5, -.7, a).mul(fade(-6.5, -4, a)).mul(born), feathers = fade(3.2, .6, a).mul(born).mul(.42), crumbs = float(0).toVar();
+    If(falls.add(feathers).greaterThan(.01).and(abs(u.sub(LIP)).lessThan(.2)), () => { const teeth = tile(.17, .26, .7).r.mul(1.2); crumbs.assign(fade(-.035, .02, teeth.mul(mix(.045, .13, falls)).sub(abs(u.sub(LIP).sub(.012)))).mul(falls.mul(.9).add(feathers).min(1))); });
+    const cover = [trail, wash, flecks, ball.mul(.9), wake.mul(.85), crumbs.mul(1.1)].reduce((x, y) => max(x, y), w.mul(1.2)).toVar(), web = float(0).toVar(), long = float(0).toVar();
+    If(cover.greaterThan(.06), () => { web.assign(tile(.15, .1).b.mul(.62).add(tile(.43, .29, .4).b.mul(.42))); }); If(drawn.greaterThan(.06), () => { long.assign(streaks.b.mul(.68).add(tile(.71, .12).b.mul(.36))); });
+    const over = (l, c, k) => smoothstep(0, k, l.sub(c.oneMinus())).mul(fade(.04, .16, c)), thin = max(over(web, cover, .10), over(long, drawn, .12)).toVar(), thick = max(over(web, cover, .6), over(long, drawn, .7)).toVar();
+    c.addAssign(hex(0x4f8a84).mul(SKY).mul(open.mul(.5).add(through.y.mul(.35))).mul(over(web.add(.2), cover, .6)).mul(.5));
+    If(thin.greaterThan(.004), () => {
+      const lumps = texture(slopeTex, lumpUV(s, q, .21, 2.6)).grad(mx.mul(.21), my.mul(.21)).sub(.5).toVar(), Nf = bump(lumps.zw.mul(w).mul(2.4).add(r3)).toVar(); thin.mulAssign(mix(smoothstep(.1, .75, tile(1.1, .27, .3).b.add(thick.mul(.35))), 1, max(w, wake)));
+      const pit = mix(thick.mul(.3).add(.7), fade(-.1, .45, lump).mul(.6).add(.4).mul(lumps.x.mul(.9).add(.80)), w), sunny = dot(Nf, sun).mul(.75).add(.25).max(0).mul(direct.mul(.95).add(through.y.mul(.16))), rim = look.pow(3).mul(exp(water.mul(-1.1))).mul(Nf.y.max(0).oneMinus()).mul(.8);
+      c.assign(mix(c, SUNLIGHT.mul(1.5).mul(sunny.add(rim)).add(mix(SHADE, SKYLIGHT, Nf.y.mul(.5).add(.5)).mul(open.mul(.8).add(.2))).add(sky.mul(sheer).mul(.45)).mul(pit).mul(.92), thin.mul(thick.mul(.55).add(.4).add(w.mul(.05)))));
+    });
+    airOver(c, positionWorld.sub(cameraPosition).div(dist).toVar(), dist, positionWorld.xz, smoothstep(340, 1100, dist)); return c;
+  })();
   // the edge of the lip thins out into threads, or it looks cut from paper. It is drawn twice: the solid part with depth, so it hides the spray behind it, then the rest blended over what is there
   const fray = Fn(() => { const m = vec2(vP.z, vW.z.sub(flow)), thread = noise(m.mul(vec2(.23, .036)).add(.6)).b.mul(.5).add(noise(m.mul(vec2(.71, .12))).b.mul(.5)); return smoothstep(0, .4, thread.add(vW.w.min(0).add(1).mul(1.5)).sub(1)); })(), SOLID = .96;
   const lipM = M.clone(), edgeM = M.clone(); lipM.opacityNode = edgeM.opacityNode = fray; lipM.alphaTest = SOLID; edgeM.transparent = true; edgeM.depthWrite = false; edgeM.maskNode = fray.greaterThan(.02).and(fray.lessThanEqual(SOLID));
-  const main = [], lip = []; for (let i = 0; i < cols.length - 1; i++) for (let j = 0; j < NR - 1; j++) { const a = i * NR + j, b = a + 1, c = a + NR; (cols[i] > -6 && cols[i] < 12 && rows[j] > .53 && rows[j] < .68 ? lip : main).push(a, b, c, b, c + 1, c); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(COUNT * 3), 3)); g.setIndex(main.concat(lip)); g.addGroup(0, main.length, 0); g.addGroup(main.length, lip.length, 1); g.addGroup(main.length, lip.length, 2);
-  const mesh = new THREE.Mesh(g, [M, lipM, edgeM]), all = [mesh]; mesh.name = 'wave'; mesh.layers.enable(1);
+  const main = [], lip = [], BAND = SELF ? 12 : NR; for (let j0 = 0; j0 < NR - 1; j0 += BAND) for (let i = 0; i < cols.length - 1; i++) for (let j = j0; j < Math.min(NR - 1, j0 + BAND); j++) {   /* in bands of a few rows: then the chip still knows the corners of the column before and does not work them out again */ const a = i * NR + j, b = a + 1, c = a + NR; (cols[i] > -6 && cols[i] < 12 && rows[j] > .53 && rows[j] < .68 ? lip : main).push(a, b, c, b, c + 1, c); }
+  const net = new Float32Array(COUNT * 3), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(net, 3)); g.setIndex(main.concat(lip));
+  if (SELF) { const far = new Float32Array(COUNT * 4); cols.forEach((x, i) => rows.forEach((v, j) => { const k = i * NR + j; net[k * 3] = x; net[k * 3 + 1] = v; far.set([x - cols[Math.max(0, i - 1)], cols[Math.min(cols.length - 1, i + 1)] - x || (LIGHT ? x - cols[i - 1] : 0), v - rows[Math.max(0, j - 1)], rows[Math.min(NR - 1, j + 1)] - v || (LIGHT ? v - rows[j - 1] : 0)], k * 4); })); g.setAttribute('gap', new THREE.BufferAttribute(far, 4)); }   // where the neighbors are: before and after along the crest, before and after on the profile
+  if (!LIGHT) { g.addGroup(0, main.length, 0); g.addGroup(main.length, lip.length, 1); g.addGroup(main.length, lip.length, 2); }   // the light version draws the lip once, with the rest
+  const mesh = new THREE.Mesh(g, LIGHT ? M : [M, lipM, edgeM]), all = [mesh]; mesh.name = 'wave'; mesh.layers.enable(1);
   /* ---------- spray. Stateless: a sprite's path is a formula of (its number, time), so any moment can be drawn directly ---------- */
   // depth behind a sprite: the farther of two samples, or edges get a dark outline
-  const P10 = cameraProjectionMatrix.element(int(2)).element(int(2)), P14 = cameraProjectionMatrix.element(int(3)).element(int(2)), depth = picture.debug().pre.getTextureNode('depth'), zAt = d => P14.negate().div(depth.sample(screenUV.add(vec2(d, d * .7).div(screenSize))).r.add(P10)), sceneZ = min(zAt(.8), zAt(-.8));
+  const at0 = LIGHT ? null : 1, P10 = cameraProjectionMatrix.element(int(2)).element(int(2)), P14 = cameraProjectionMatrix.element(int(3)).element(int(2)), depth = at0 && picture.debug().pre.getTextureNode('depth'), unit = picture.renderer.reversedDepthBuffer || picture.renderer.coordinateSystem === THREE.WebGPUCoordinateSystem, zAt = d => { const z = depth.sample(screenUV.add(vec2(d, d * .7).div(screenSize))).r; return P14.negate().div((unit ? z : z.mul(2).sub(1)).add(P10)); }, sceneZ = at0 && min(zAt(.8), zAt(-.8));   // the light version draws no depth of its own before the picture: there a card simply gets thin toward the level of the sea
   let families = 0; const power = un(1);
   const spray = ({count, life, a, u, kick, spread, ride = 0, wind, drag, size, row, alpha = .8, soft = .2, near = 4, cap = .13, lit = 0}) => {
     const quad = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = quad.index; g.attributes = quad.attributes; g.instanceCount = count;
@@ -184,6 +243,37 @@ export function makeWater(light, pictures, picture) {
     })();
     paint(mat, {vA, vS, vU, vT, thin, soft, lit}); const m = new THREE.Mesh(g, mat); m.renderOrder = id - 1.5; m.name = 'spray'; all.push(m); return m;   // the first two rows blow out to sea behind the lip, so they are drawn before its thin edge
   };
+  /** the light version: every kind of spray in ONE mesh and one program. What sets them apart stands in a list of numbers */
+  const sprayAll = kinds => {
+    const L = Object.values(kinds), n = L.reduce((s, o) => s + o.count, 0), C = uniformArray(L.flatMap(({life, a, u, kick, spread, ride = 0, wind, drag, size, row, alpha = .8, soft = .2, near = 4, cap = .13, lit = 0}) => [[life, drag, alpha, Math.max(soft * 1.4, .1) - .2], [...a, ...u], [...kick, ride, lit], [...spread, near], [...wind, ...size], [...row, cap, row[0] > 1 ? 1 : 0]].map(v => new THREE.Vector4(...v))), 'vec4');
+    const quad = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(), of = new Float32Array(n); let at = 0; L.forEach((o, i) => { of.fill(i * 6, at, at += o.count); }); g.index = quad.index; g.setAttribute('position', quad.attributes.position); g.setAttribute('uv', quad.attributes.uv); g.setAttribute('kind', new THREE.InstancedBufferAttribute(of, 1)); g.instanceCount = n;
+    const mat = new THREE.MeshBasicNodeMaterial({transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false}), v = name => varyingProperty('vec4', 'v' + name + 'All'), vA = v('Age'), vS = v('Sun'), vU = v('Up'), vT = v('Tex');
+    mat.positionNode = Fn(() => {
+      const k0 = attribute('kind', 'float').toInt().toVar(), [c0, c1, c2, c3, c4, c5] = [0, 1, 2, 3, 4, 5].map(i => C.element(k0.add(i)).toVar()), life = c0.x, drag = c0.y, beat = T.div(life).add(hash(instanceIndex)).toVar(), old = beat.fract().toVar(), seed = instanceIndex.mul(16).add(beat.floor().toUint().mul(100003)).toVar(), r = k => hash(seed.add(k)), time = old.mul(life).toVar();
+      const t0 = T.sub(time).toVar(), b0 = curlG(t0).toVar(), s0 = b0.add(unsqueezeG(mix(c1.x, c1.y, r(1))).mul(high)).toVar(), u0 = mix(c1.z, c1.w, r(2)).toVar(), p0 = waveG(s0, u0, t0, b0).xyz.toVar(), v0 = vec3(c2.xy, 0).add(vec3(r(3), r(4), r(5)).sub(.5).mul(2).mul(c3.xyz)).mul(power.mul(.5).add(.5)).toVar();
+      If(c2.z.greaterThan(0), () => { v0.addAssign(waveG(s0, u0, t0.add(.04), curlG(t0.add(.04))).xyz.sub(p0).div(.04).mul(c2.z)); });
+      const air = vec3(c4.xy, 0), decay = exp(time.mul(drag.negate())).toVar(), p = p0.add(air.mul(time)).add(v0.sub(air).mul(decay.oneMinus()).div(drag)).toVar(), vel = air.add(v0.sub(air).mul(decay)).toVar(), thin = c5.w;
+      return card({p, vel, old, thin, spin: r(9).mul(6.283).add(old.mul(r(10).sub(.5))).mul(thin.oneMinus()), long: .05, vA, vS, vU, vT}, far => {
+        const shown = smoothstep(c3.w.mul(.3), c3.w.mul(1.7), far).mul(step1(r(13), power)).mul(fade(.3, .9, born)).toVar(), size = select(shown.lessThan(.03), 0, min(mix(c4.z, c4.w, old.pow(.7)).mul(r(6).mul(.9).add(.55)).mul(power.mul(.4).add(.6)), far.mul(c5.z)));
+        return {size, alpha: fade(0, .1, old).mul(fade(1, .5, old)).mul(shown).mul(c0.z).mul(r(8).mul(.6).add(.4)), lit: c2.w, soft: c0.w, tex: vec2(r(7).mul(4).floor(), c5.x.add(r(11).mul(c5.y.sub(c5.x).add(1)).floor()))}; });
+    })();
+    paintAll(mat, {vA, vS, vU, vT}); const m = new THREE.Mesh(g, mat); m.renderOrder = 1; m.name = 'spray'; all.push(m); return m;
+  };
+  /** a card at p that faces the camera and stretches along its flight (what the full version does kind by kind). more(meters to the eye) says how large it is, how dense, which picture */
+  const card = ({p, vel, old, thin, spin, long, vA, vS, vU, vT, alive = 1}, more) => {
+    const e = eye.sub(p).toVar(), far = length(e).toVar(); e.divAssign(far); const flat = vel.sub(e.mul(dot(vel, e))).toVar(), speed = length(flat).max(.01).toVar(), y0 = flat.div(speed).toVar(), x0 = cross(y0, e).toVar(), sn = sin(spin).toVar(), cs = cos(spin).toVar(), X = x0.mul(cs).add(y0.mul(sn)).toVar(), Y = y0.mul(cs).sub(x0.mul(sn)).toVar(), {size, alpha, lit, soft, tex} = more(far), sz = size.toVar();
+    vA.assign(vec4(old, sunAtG(p), alpha, far)); vS.assign(vec4(dot(sun, X), dot(sun, Y), dot(sun, e), thin)); vU.assign(vec4(X.y, Y.y, e.y, lit)); vT.assign(vec4(uv().add(tex).div(4), soft, 0));
+    return p.add(X.mul(positionGeometry.x.mul(sz))).add(Y.mul(positionGeometry.y.mul(sz.add(speed.mul(thin).mul(long).mul(alive)))));
+  };
+  const paintAll = (mat, {vA, vS, vU, vT}) => {
+    const shape = Fn(() => {
+      const t = texture(spriteTex, vT.xy).toVar(), n = normalize(vec3(t.xy.mul(2).sub(1).mul(1.2).add(uv().sub(.5).mul(1.3)), .6)).toVar(), d = mix(smoothstep(vA.x.mul(.72), vA.x.mul(.72).add(.55), t.z), t.z, vS.w).toVar(), wrap = dot(n, vS.xyz).mul(.55).add(.45).max(0), back = sq(sq(vS.z.negate().max(0))).mul(vS.w.mul(.5).add(1));
+      const c = SUNLIGHT.mul(vA.y).mul(wrap.mul(wrap).mul(vS.z.smoothstep(0, .8).mul(-.95).add(1.9)).add(back.mul(d.oneMinus().mul(1.5).add(.35)))).add(mix(SHADE, SKYLIGHT, dot(n, vU.xyz).mul(.55).add(.5))).add(GLOW.mul(vU.w)).mul(.94).toVar();
+      fogOver(c, positionWorld.sub(cameraPosition).div(vA.w).toVar(), vA.w);
+      return vec4(c, d.mul(vA.z).mul(smoothstep(-.35, vT.z, positionWorld.y.sub(SEA))));   // thins out toward the level of the sea
+    })();
+    mat.outputNode = shape;
+  };
   const step1 = (r, p) => smoothstep(-.02, .06, p.mul(1.06).sub(r)), paint = (mat, {vA, vS, vU, vT, thin, soft, lit}) => {
     const shape = Fn(() => {
       const t = texture(spriteTex, vT).toVar(), n = normalize(vec3(t.xy.mul(2).sub(1).mul(1.2).add(uv().sub(.5).mul(1.3)), .6)).toVar(), d = (thin ? t.z : smoothstep(vA.x.mul(.72), vA.x.mul(.72).add(.55), t.z)).toVar();
@@ -205,13 +295,14 @@ export function makeWater(light, pictures, picture) {
     spout: {count: 1500, life: 1.25, a: [-2.1, -6], u: [.575, .64], kick: [2, 5.2], spread: [2.8, 2.6, 2], wind: [-3, -8.5], drag: .8, size: [.3, 1], row: [3, 3]},
     roller: {count: 1700, life: 1.2, a: [-4.4, -26], u: [.46, .72], kick: [1.2, 1.5], spread: [1, 1.1, .8], wind: [-1.5, -3.5], drag: 1.6, size: [.45, 1.3], row: [0, 1], alpha: .7, soft: .4},
   };
-  for (const k in SPRAY) spray(SPRAY[k]);
+  if (LIGHT) { delete SPRAY.fringe; delete SPRAY.spout; Object.assign(SPRAY.mist, {count: 190}); Object.assign(SPRAY.plume, {count: 320, size: [.45, 1.15]}); Object.assign(SPRAY.beads, {count: 640, size: [.17, .5], a: [.4, -2.6]}); Object.assign(SPRAY.burst, {count: 430, size: [.5, 1.9], kick: [1.9, 4.3], spread: [2.3, 2.4, 1.7]}); Object.assign(SPRAY.roller, {count: 420, size: [.6, 1.6]}); }
+  if (LIGHT) sprayAll(SPRAY); else for (const k in SPRAY) spray(SPRAY[k]);
   for (const m of all) { m.frustumCulled = false; m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; m.userData = {noAO: true, always: true}; m.visible = false; scene.add(m); }
   const mat = new THREE.Matrix4(), X = V3(X3[0], 0, X3[1]), Y = V3(0, 1, 0), Z = V3(S3[0], 0, S3[1]), at = V3(); let on = false;
-  return {meshes: all, light, skin, on: () => on, power, step1, paint, sceneZ, spriteTex, eye, sun, COUNT,
+  return {meshes: all, light, skin, on: () => on, power, step1, paint, card, paintAll, sceneZ, spriteTex, eye, sun, COUNT,
     show(yes) { on = yes; for (const m of all) m.visible = yes; },
     /** after shape.now has been set for this picture, and the camera placed */
-    update(renderer, camera, ms = 1) {
+    update(renderer, camera, ms = LIGHT ? .35 : 1) {
       Object.assign(T, {value: now.t}); high.value = now.high; curl.value = now.curl; tube.value = now.tube; ox.value = now.ox; flow.value = now.flow; born.value = now.born; lineU.value.set(...line); for (let i = 0; i < PAST; i++) pastU.array[i] = past[i];
       at.set(base[0] + X3[0] * now.ox, SEA, base[1] + X3[1] * now.ox); mat.makeBasis(X, Y, Z).setPosition(at); for (const m of all) { m.matrix.copy(mat); m.matrixWorld.copy(mat); }
       const c = camera.position, dx = c.x - at.x, dz = c.z - at.z; eye.value.set(dx * X3[0] + dz * X3[1], c.y - SEA, dx * S3[0] + dz * S3[1]); sun.value.set(SUN.x * X3[0] + SUN.z * X3[1], SUN.y, SUN.x * S3[0] + SUN.z * S3[1]);

@@ -3,6 +3,8 @@
 //   a corner is stiff (moves with a matrix, or between two), or sits on a ring of a live tube, or is given (the hem that rests on the thighs, worked out in kit.js)
 import {StorageBufferAttribute} from 'three/webgpu';
 import {picture} from '../shared/picture.js';
+import {GL, LIGHT} from '../shared/device.js';
+const PLAIN = GL && LIGHT, ROUNDS = PLAIN ? 2 : 4;   // an older computer without WebGPU works all of this out in plain script: with half the rounds, and for every second picture. The rider as a whole still moves in every one
 const {sin, abs, min, max, sqrt, exp} = Math;
 /* a ring, 24 numbers: center 3, half width | axis across 3, half depth in front | axis to the front 3, half depth behind | folds: phase, share across, share to the front, pouch of the hood | their depth: everywhere, in front, behind, behind squared | hem in front, hem behind, how deep the seam in the middle of the back lies, how square the ring is
    shapes a limb melts into: 2 bodies of 16 (middle 3, offset | three axes), 4 limbs of 8 (from 3, radius | to 3, radius), then where the profiles of chest and hips start and their scale, then the lower body: one half of the seat (across, up, ahead, radius), how it is melted (between the halves, with the hips, with the thighs), where the hips begin to close and how deep they reach below that; then the two profiles: 65 rows of half width, front, back, squareness each
@@ -53,7 +55,7 @@ export class Skin {
       O[q + 3] = 0; if (V[k + 3] < .5) continue; const K = V[k + 6], one = V[k + 7];
       if (one > 0) {   // onto the solid. What lies deep inside stays there: nobody sees it
         const d = this.solid(P[q], P[q + 1], P[q + 2]), w = one * min(1, max(0, (d + .056) / .020)); if (w <= 0) continue; let x = P[q], y = P[q + 1], z = P[q + 2]; const h = .003;
-        for (let j = 0; j < 4; j++) { const a = this.solid(x + h, y - h, z - h), b = this.solid(x - h, y - h, z + h), c = this.solid(x - h, y + h, z - h), e = this.solid(x + h, y + h, z + h); X[0] = a - b - c + e; X[1] = c + e - a - b; X[2] = b + e - a - c; const l = 1 / (sqrt(X[0] * X[0] + X[1] * X[1] + X[2] * X[2]) || 1); X[0] *= l; X[1] *= l; X[2] *= l; if (j < 3) { const u = min(.03, max(-.03, (a + b + c + e) / 4 + K)); x -= X[0] * u; y -= X[1] * u; z -= X[2] * u; } }
+        for (let j = 0; j < ROUNDS; j++) { const a = this.solid(x + h, y - h, z - h), b = this.solid(x - h, y - h, z + h), c = this.solid(x - h, y + h, z - h), e = this.solid(x + h, y + h, z + h); X[0] = a - b - c + e; X[1] = c + e - a - b; X[2] = b + e - a - c; const l = 1 / (sqrt(X[0] * X[0] + X[1] * X[1] + X[2] * X[2]) || 1); X[0] *= l; X[1] *= l; X[2] *= l; if (j < ROUNDS - 1) { const u = min(.03, max(-.03, (a + b + c + e) / 4 + K)); x -= X[0] * u; y -= X[1] * u; z -= X[2] * u; } }
         P[q] += (x - P[q]) * w; P[q + 1] += (y - P[q + 1]) * w; P[q + 2] += (z - P[q + 2]) * w; O[q] = X[0]; O[q + 1] = X[1]; O[q + 2] = X[2]; O[q + 3] = w; continue; }
       for (let j = 4; j < 6; j++) { const shape = V[k + j]; if (shape < .5) continue; const h = 1 - abs(shape < 2.5 ? this.nearBody(shape - 1, P, q) : this.nearLimb(shape - 3, P, q)) / K; if (h > 0 && h / 2 >= O[q + 3]) { const s = h * h * K / 4; P[q] += N[q] * s; P[q + 1] += N[q + 1] * s; P[q + 2] += N[q + 2] * s; O[q] = X[0]; O[q + 1] = X[1]; O[q + 2] = X[2]; O[q + 3] = h / 2; } }
     }
@@ -127,11 +129,14 @@ fn solid(p: vec3f) -> f32 {
 @compute @workgroup_size(64) fn weld(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x; if (i >= S.n || V[i * 3].w < .5) { return; } let u = V[i * 3 + 1]; var o = vec4f(0);
   if (u.w > 0.) {
-    var p = P[i].xyz; let w = u.w * clamp((solid(p) + .056) / .020, 0., 1.); if (w > 0.) { var g = vec3f(0); let h = .003;
-      for (var j = 0; j < 4; j++) { let a = solid(p + vec3f(h, -h, -h)); let b = solid(p + vec3f(-h, -h, h)); let c = solid(p + vec3f(-h, h, -h)); let e = solid(p + vec3f(h, h, h)); g = vec3f(a - b - c + e, c + e - a - b, b + e - a - c); g /= max(length(g), 1e-9); if (j < 3) { p -= g * clamp((a + b + c + e) / 4. + u.z, -.03, .03); } }
-      o = vec4f(g, w); P[i] = vec4f(mix(P[i].xyz, p, w), 1); }
+    // Seventeen steps in one loop, whose number comes from outside: so the long function stands here once and not seventeen times, and Safari translates this in a moment instead of ten seconds. Step 0: how deep the corner lies; then four rounds of four feelers
+    var tap = array<vec3f, 4>(vec3f(1, -1, -1), vec3f(-1, -1, 1), vec3f(-1, 1, -1), vec3f(1, 1, 1)); var p = P[i].xyz; var w = 0.; var g = vec3f(0); var f = vec4f(0);
+    for (var j = 0u; j < S.a; j++) {
+      let k = (j + 3u) & 3u; let d = solid(p + select(tap[k] * .003, vec3f(0), j == 0u)); if (j == 0u) { w = u.w * clamp((d + .056) / .020, 0., 1.); if (w <= 0.) { break; } continue; }
+      f[k] = d; if (k == 3u) { g = vec3f(f.x - f.y - f.z + f.w, f.z + f.w - f.x - f.y, f.y + f.w - f.x - f.z); g /= max(length(g), 1e-9); if (j + 1u < S.a) { p -= g * clamp((f.x + f.y + f.z + f.w) / 4. + u.z, -.03, .03); } } }
+    if (w > 0.) { o = vec4f(g, w); P[i] = vec4f(mix(P[i].xyz, p, w), 1); }
   } else if (u.x > .5) { var p = P[i].xyz; let n = N[i].xyz;
-    for (var j = 0; j < 2; j++) { let s = u32(u[j]); if (s == 0) { continue; } var d: vec4f; if (s < 3) { d = nearBody(s - 1, p); } else { d = nearLimb(s - 3, p); } let h = 1. - abs(d.w) / u.z; if (h > 0. && h / 2. >= o.w) { p += n * (h * h * u.z / 4.); o = vec4f(d.xyz, h / 2.); } }
+    for (var j = 0u; j < S.b; j++) { let s = u32(u[j]); if (s == 0) { continue; } var d: vec4f; if (s < 3) { d = nearBody(s - 1, p); } else { d = nearLimb(s - 3, p); } let h = 1. - abs(d.w) / u.z; if (h > 0. && h / 2. >= o.w) { p += n * (h * h * u.z / 4.); o = vec4f(d.xyz, h / 2.); } }
     P[i] = vec4f(p, 1); } O[i] = o;
 }`;
 const chip = {device: null, layout: null, pipes: null}, sent = [null];
@@ -143,12 +148,12 @@ function ready() {
 }
 function bind(k, b) {
   const d = chip.device, A = Object.values(k.attributes), make = (data, usage) => { const g = d.createBuffer({size: data.byteLength, usage: usage | 8}); d.queue.writeBuffer(g, 0, data); return g; }; for (const a of A) b.createStorageAttribute(a);
-  const [P, N, C] = k.out = A.map(a => b.get(a).buffer); k.numbers = make(k.F, 128); const list = [make(k.V, 128), k.numbers, P, N, C, make(k.O, 128), make(Uint32Array.of(k.n, k.oM / 4, k.oG / 4, k.oW / 4, k.oP / 4, 0, 0, 0), 64)];
+  const [P, N, C] = k.out = A.map(a => b.get(a).buffer); k.numbers = make(k.F, 128); const list = [make(k.V, 128), k.numbers, P, N, C, make(k.O, 128), make(Uint32Array.of(k.n, k.oM / 4, k.oG / 4, k.oW / 4, k.oP / 4, 17, 2, 0), 64)];
   k.bind = d.createBindGroup({layout: chip.layout, entries: list.map((buffer, binding) => ({binding, resource: {buffer}}))});
 }
 /** once per picture, when all numbers are in: works out every corner of up to two skins */
 export function dress(a, b = null) {
-  const back = ready(); if (!back) { a.expand(); b?.expand(); if (picture.renderer) for (const k of [a, b]) if (k) for (const n in k.attributes) k.attributes[n].needsUpdate = true; return; }
+  const back = ready(); if (!back) { if (PLAIN) { a.turn = (a.turn ?? 0) + 1; if (a.turn > 3 && a.turn % 2) return; } a.expand(); b?.expand(); if (picture.renderer) for (const k of [a, b]) if (k) for (const n in k.attributes) k.attributes[n].needsUpdate = true; return; }
   if (!a.bind) bind(a, back); if (b && !b.bind) bind(b, back); const q = chip.device.queue, p = chip.pipes;
   if (!p || dress.plain) { for (const k of [a, b]) if (k) { k.expand(); q.writeBuffer(k.out[0], 0, k.P); q.writeBuffer(k.out[1], 0, k.N); q.writeBuffer(k.out[2], 0, k.C); } return; }
   q.writeBuffer(a.numbers, 0, a.F); if (b) q.writeBuffer(b.numbers, 0, b.F); const e = chip.device.createCommandEncoder(), c = e.beginComputePass(); run(c, p, a); if (b) run(c, p, b); c.end(); sent[0] = e.finish(); q.submit(sent); sent[0] = null;

@@ -1,4 +1,5 @@
 // THE BISON PADDOCK (meters 3271 to 3600, left of the trail): the fence, the herd and the one that runs with you at 3500. On the other side the low fence of the dog meadow, with a gate that stands open from Wednesday on.
+import {LIGHT} from '../shared/device.js';
 import {Craft, WOOD, METAL, rnd, lerp, clamp01, ss, shade, blend} from './craft.js';
 import {both, put} from './stuff.js';
 import {Bison, makeBody} from './bison.js';
@@ -42,7 +43,7 @@ export function makePaddock(way, world) {
     const {S, day, camera, place} = heard, s = S.s, to = onward(heard); if (to !== up) { up = to; const [a, d, deg] = BED[up].at, [x, z] = way.xz(a, d); HOME = a; END = BED[up].end; star.home = [x, z, deg * Math.PI / 180]; home(); } const inside = place === 'park' && s > (up < 0 ? 3188 : 3130) && s < 3760; if (!inside) { if (shown) { near.visible = far.visible = false; shown = false; } if (star.home && me.state !== 'rest') home(); lastS = s; return; } shown = true;
     if (Math.abs(s - lastS) > 25) home(); lastS = s; if (dt > .1) dt = .1; const want = day >= 2 ? 1 : 0; if (open !== want) { open += Math.max(-dt / 1.5, Math.min(dt / 1.5, want - open)); if (Math.abs(s - DOG.gate) > 60) open = want; swing(open); }
     for (let i = 1; i < herd.length; i++) calm(herd[i], dt, S); run(dt, heard);
-    A.length = B.length = 0; const c = camera.position; for (const b of herd) { b.draw(dt); (Math.hypot(b.x - c.x, b.z - c.z) < 58 ? A : B).push(b.row); } near.wear(A); far.wear(B); };
+    A.length = B.length = 0; const c = camera.position; for (const b of herd) { b.draw(dt); (Math.hypot(b.x - c.x, b.z - c.z) < (LIGHT ? 26 : 58) ? A : B).push(b.row); } near.wear(A); far.wear(B); };
   const home = () => { Object.assign(star, {lie: 1, lieF: 1, lieH: 1, graze: 0, look: 0, v: 0, w: 0, run: 0, fresh: false, shake: 0}); star.reset(); me.state = 'rest'; me.rumble = 0; hint.s = HOME; for (const b of herd) b.fresh = false; };
   /** how far away it hears a rider who comes at v m/s: just early enough to be up, shaken and as fast as he is when he draws level (it gains 3.4 m/s every second), and a little more, so that he sees it rise */
   const hears = v => { const T = (Math.max(3, v) - 1.2) / 3.4; return Math.max(36, Math.min(66, v * (1.9 + T) + 5.7 - .4 - 1.2 * T - 1.7 * T * T + 10)); };

@@ -2,11 +2,12 @@
 //   const fleet = new Fleet(cars)      cars = traffic.cars (traffic.js); a cyclist (kind 2) is not drawn here
 //   fleet.update(cx, cz, fx, fz, shade) before every picture: where the camera is and looks. For each body: near ones with windows one looks through, plain ones further off, and one that only throws the shadows; one draw for contact shade, one for all light
 import * as THREE from 'three/webgpu';
-import {attribute, varying, float, vec2, vec3, mix, select, max, abs, dot, length, normalize, smoothstep, exp, clamp, step, sin, cos, cameraPosition} from 'three/tsl';
+import {attribute, varying, float, vec2, vec3, mix, select, max, abs, dot, length, normalize, smoothstep, exp, clamp, step, floor, fract, sin, cos, cameraPosition} from 'three/tsl';
 import {scene, nightU, fogU, fogMix, toView, depthN} from '../shared/sky.js';
 import {carParts, carLook, LAMPS, PAINT} from '../street/cars.js';
 import {hex} from '../shared/frame.js';
 import {listed, send} from './lights.js';
+import {LIGHT} from '../shared/device.js';
 const CAP = 20, COLORS = PAINT.map(hex), FAR = 320, NEAR = 26, SHADOW = 135, ROLL = [.35 / .298, .39 / .315];   // ROLL: traffic.js counts the turns of bigger wheels than these
 /** the evening as the lamps feel it: 0 in the sun, 1 at night or in the fog */
 const dark = max(smoothstep(.25, .95, nightU), fogMix.mul(.85));
@@ -17,9 +18,13 @@ const instanced = (from, names) => { const g = new THREE.InstancedBufferGeometry
 const show = (mesh, n, lists) => { mesh.visible = n > 0; mesh.geometry.instanceCount = n; if (n) for (let i = 0; i < lists.length; i++) send(lists[i], n); };
 
 const PARTS = ['position', 'normal', 'tone', 'surf', 'drawn'];
+/** light version: paint, glass and tires as plain colors, and the red of the brakes. A tenth of the long program */
+function short(tail) {
+  const tone = varying(attribute('tone', 'vec4')), code = tone.w.add(.02), own = fract(code).sub(.02).mul(2).clamp(0, 1), m = new THREE.MeshStandardNodeMaterial({side: THREE.DoubleSide, metalness: 0}); m.colorNode = mix(tone.rgb, varying(attribute('paintColor', 'vec3')), own); m.roughnessNode = varying(attribute('surf', 'vec4').x).clamp(.2, 1); m.emissiveNode = vec3(2.6, .16, .05).mul(step(abs(floor(code).sub(4)), .4)).mul(varying(tail)); return {solid: m, glass: m};
+}
 /** the two materials of a car, moved by the four lists: place, going, look, paintColor */
 function moving() {
-  const place = attribute('place', 'vec4'), move = attribute('going', 'vec4'), look = attribute('look', 'vec2'), both = carLook({ahead: vec2(sin(place.w), cos(place.w).negate()), head: look.x.mul(mix(.20, .85, dark)), tail: look.y.mul(mix(.55, 1, dark))});
+  const place = attribute('place', 'vec4'), move = attribute('going', 'vec4'), look = attribute('look', 'vec2'), both = LIGHT ? short(look.y) : carLook({ahead: vec2(sin(place.w), cos(place.w).negate()), head: look.x.mul(mix(.20, .85, dark)), tail: look.y.mul(mix(.55, 1, dark))});
   const p = attribute('position', 'vec3'), n = attribute('normal', 'vec3'), own = attribute('drawn', 'vec4').zw, wheel = step(.99, attribute('surf', 'vec4').w), front = step(0, p.z);
   // a wheel rolls about its axle, the two in front steer; everything else dips when the car brakes
   const axle = vec3(p.x.sign().mul(.70), p.y.sub(own.y), p.z.sub(own.x)), roll = q => { const c = cos(move.y), s = sin(move.y); return vec3(q.x, q.y.mul(c).sub(q.z.mul(s)), q.y.mul(s).add(q.z.mul(c))); }, steer = q => { const a = move.z.mul(front), c = cos(a), s = sin(a); return vec3(q.x.mul(c).add(q.z.mul(s)), q.y, q.z.mul(c).sub(q.x.mul(s))); };
@@ -59,7 +64,7 @@ export class Shade {
     this.lists = [list('place', 4), list('spread', 4), list('slant', 2)]; this.cap = cap; this.n = 0; const m = new THREE.MeshBasicNodeMaterial({color: 0, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide});
     const q = attribute('position', 'vec3'), place = attribute('place', 'vec4'), spread = attribute('spread', 'vec4'), slant = attribute('slant', 'vec2'), off = head(vec3(q.x.mul(spread.x), 0, q.z.mul(spread.y)), place.w), P = place.xyz.add(vec3(off.x, dot(slant, off.xz).add(.012), off.z)), e = cameraPosition.sub(P).toVar(), l = length(e).max(.1).toVar(), to = e.div(l);
     m.positionNode = P.add(to.mul(l.mul(.004).add(.02).min(.3)));
-    const dim = varying(spread.z.mul(select(fogU.greaterThan(0), exp(depthN(to.negate(), l).mul(-1)), 1)).mul(smoothstep(80, 50, l))), boxy = varying(spread.w), u = varying(q.xz), round = smoothstep(1, .12, length(u)), box = smoothstep(1, .56, abs(u.x)).mul(smoothstep(1, .78, abs(u.y)));
+    const dim = varying(spread.z.mul(LIGHT ? 1 : select(fogU.greaterThan(0), exp(depthN(to.negate(), l).mul(-1)), 1)).mul(smoothstep(80, 50, l))), boxy = varying(spread.w), u = varying(q.xz), round = smoothstep(1, .12, length(u)), box = smoothstep(1, .56, abs(u.x)).mul(smoothstep(1, .78, abs(u.y)));
     m.opacityNode = mix(round, box, boxy).mul(dim); const mesh = this.mesh = new THREE.Mesh(g, m); mesh.name = 'contact shade'; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.renderOrder = -1; mesh.userData = {always: true, noAO: true}; scene.add(mesh); this.warm = 90;
   }
   begin() { this.n = 0; }
@@ -70,16 +75,16 @@ export class Shade {
 
 export class Fleet {
   constructor(cars) {
-    const look = moving(); this.cars = cars; this.near = [0, 1].map(k => bodyMesh(k, 0, look)); this.far = [0, 1].map(k => bodyMesh(k, 1, look)); this.dark = [0, 1].map(k => bodyMesh(k, 2, look)); this.bodies = [...this.near, ...this.far, ...this.dark]; this.light = lightMesh(); this.all = [...this.bodies, this.light]; this.warm = 90;   // the first pictures always draw one of each, so that every program is built before the ride
+    const look = moving(); this.cars = cars; this.far = [0, 1].map(k => bodyMesh(k, 1, look)); this.near = LIGHT ? this.far : [0, 1].map(k => bodyMesh(k, 0, look)); this.dark = [0, 1].map(k => bodyMesh(k, 2, look)); this.bodies = [...new Set([...this.near, ...this.far, ...this.dark])]; this.light = LIGHT ? {n: 0, lists: [], mesh: null} : lightMesh();   /* light version: one plain body, no stars on the lamps */ this.all = LIGHT ? this.bodies : [...this.bodies, this.light]; this.warm = 90;   // the first pictures always draw one of each, so that every program is built before the ride
   }
   update(cx, cz, fx, fz, shade) {
     const {bodies, light, cars} = this; for (const b of this.all) b.n = 0; const warm = this.warm > 0; if (warm) this.warm--;
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i]; if (!c.on || c.kind > 1) continue; const dx = c.x - cx, dz = c.z - cz, d2 = dx * dx + dz * dz, ahead = dx * fx + dz * fz; if (d2 > FAR * FAR || (d2 > 400 && ahead < -12)) continue;
-      this.put((d2 < NEAR * NEAR ? this.near : this.far)[c.kind], c, false); if (d2 < SHADOW * SHADOW) this.put(this.dark[c.kind], c, false); this.put(light, c, true); if (shade && d2 < 6400) { const k = Math.tan(c.slope); shade.add(c.x, c.y, c.z, c.th, 1.16, 2.62, .80, 1, Math.sin(c.th) * k, -Math.cos(c.th) * k); }
+      this.put((d2 < NEAR * NEAR ? this.near : this.far)[c.kind], c, false); if (d2 < SHADOW * SHADOW) this.put(this.dark[c.kind], c, false); if (light.mesh) this.put(light, c, true); if (shade && d2 < 6400) { const k = Math.tan(c.slope); shade.add(c.x, c.y, c.z, c.th, 1.16, 2.62, .80, 1, Math.sin(c.th) * k, -Math.cos(c.th) * k); }
     }
     if (warm) { const c = cars[0], y = c.y; c.y = -500; for (const b of this.all) if (!b.n) this.put(b, c, b === light); c.y = y; }
-    for (const b of bodies) { show(b.mesh, b.n, b.lists); if (b.more) { b.more.visible = b.n > 0; b.more.geometry.instanceCount = b.n; } } show(light.mesh, light.n, light.lists);
+    for (const b of bodies) { show(b.mesh, b.n, b.lists); if (b.more) { b.more.visible = b.n > 0; b.more.geometry.instanceCount = b.n; } } if (light.mesh) show(light.mesh, light.n, light.lists);
   }
   put(b, c, light) {
     if (b.n >= CAP) return; const k = b.n++, L = b.lists, p = L[0].array, m = L[1].array, l = L[2].array; p[k * 4] = c.x; p[k * 4 + 1] = c.y; p[k * 4 + 2] = c.z; p[k * 4 + 3] = c.th; m[k * 4] = c.slope; m[k * 4 + 1] = light ? 0 : c.roll * ROLL[c.kind] % 6.283185; m[k * 4 + 2] = c.steer; m[k * 4 + 3] = c.dive;
