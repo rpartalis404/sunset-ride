@@ -5,3 +5,8 @@
   Cache-Control: public, max-age=604800
 /fonts/*
   Cache-Control: public, max-age=604800
+# The page counts its visits by itself (src/entry.js). "no-transform" keeps Cloudflare from putting a second counter in, or the visits would be split between the two.
+/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
