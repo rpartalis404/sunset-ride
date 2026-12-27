@@ -27,13 +27,15 @@ stance('far', 'hip 0 79 5, pelvis 90 80 0, chest 0 -21 0, gaze 90 2 0, h0 25 -20
 const EARLY = {stale: .25, superman: .40, slob: .21, method: .22}, WAVE = {soul: [.30, .30], layback: [.30, .32], coffin: [.46, .46]};                   // seconds in and out
 
 /** what a body has to remember about its tricks */
-export const fresh = () => ({id: '', name: '', q: 1, reach: 0, pull: 0, w: 0, more: 0, t: 0, snap: 0, cut: 0, back: 0, float: 0, drop: 0, tail: 0, spin: 0, spinV: 0, turn: 0, cork: 0, yaw: 0, look: 0, lie: 0, off: 0, free: 0, lead: 0, low: 0, ten: 0, calm: 0, busy: 0, wall: 0, meet: 0, both: 0, walk: false, hand: -1, ride: new Float64Array(6)});
+export const fresh = () => ({id: '', name: '', q: 1, reach: 0, pull: 0, w: 0, more: 0, t: 0, snap: 0, cut: 0, back: 0, float: 0, drop: 0, tail: 0, was: '', gone: 9, spin: 0, spinV: 0, turn: 0, cork: 0, yaw: 0, look: 0, lie: 0, off: 0, free: 0, lead: 0, low: 0, ten: 0, calm: 0, busy: 0, wall: 0, meet: 0, both: 0, walk: false, hand: -1, ride: new Float64Array(6)});
 /** one picture, before the pose is built: how much of what is going on */
 export function begin(o, M, dt, riding) {
   const u = M.style, on = riding && !!M.trick && u >= 0 && u < 1, id = on ? M.trick.id : '', slow = M.slow || .6; o.t += dt; o.ride.fill(0); o.look = o.meet = 0; o.hand = -1;
   // the turns: weights from the clock of the trick, softened, so that a wave that takes one away in the middle leaves no jerk
   const a = id === 'snap' ? bell(u, .42, .56, .62, .90) : 0, b = id === 'cutback' ? bell(u, .14, .30, .54, .66) : 0, c = id === 'cutback' ? bell(u, .56, .68, .72, .92) : 0, d = id === 'floater' ? bell(u, .26, .40, .70, .80) : 0, e = id === 'floater' ? bell(u, .74, .84, .88, 1) : id === 'snap' ? bell(u, .74, .88, .92, 1) : 0, f = id === 'tail' ? bell(u, .10, .34, .54, .88) : 0;
-  o.snap = near(o.snap, a, .022, dt); o.cut = near(o.cut, b, .05, dt); o.back = near(o.back, c, .03, dt); o.float = near(o.float, d, .035, dt); o.drop = near(o.drop, e, .03, dt); o.tail = near(o.tail, f, .022, dt);
+  // let go in the middle of a turn: it does not stop, it runs out, slowly at first
+  if (id !== o.was) { o.was = id; o.gone = 0; } else o.gone += dt; const soft = .15 * (1 - ss(0, .22, o.gone)), fade = (w, to, k) => near(w, to, to < w ? max(k, soft) : k, dt);
+  o.snap = fade(o.snap, a, .022); o.cut = fade(o.cut, b, .05); o.back = fade(o.back, c, .03); o.float = fade(o.float, d, .035); o.drop = fade(o.drop, e, .03); o.tail = fade(o.tail, f, .022);
   // the held ones. A new one begins when the last is over
   const P = AIR[id], can = M.air ? P : WAVE[id]; if (can && id !== o.id && o.w < .03) { o.id = id; o.q = M.styleSide || 1; o.reach = o.pull = 0; }
   const own = WAVE[o.id], hold = can && id === o.id && u < (P?.whole ? .84 : .72) && (!M.air || M.airLeft > (EARLY[id] || .20)) && !(own && M.air), into = own ? own[0] : clamp(slow * .40, .13, .22), out = own ? M.air || !riding ? .20 : own[1] : o.id === 'superman' ? .256 : clamp(slow * .36, .15, .20);
