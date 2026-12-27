@@ -105,7 +105,7 @@ export class SurfRide {
     flourishStep(me, 'drift', w.air > 0 || H.roof ? 0 : Math.sign(w.turn) * ease(1.6, 3.2, abs(w.turn)) * ease(6, 9, w.v)); flourishStep(me, 'tweak', me.trick?.hold && me.btn === me.holds && me.t - me.styleAt > (w.air > 0 ? .30 : 1.5) ? 1 : 0);
     if (H.roof > 0 && w.p < 0) during = 'slide'; else if (abs(w.a) > .5) during = 'carve';
     if (!goes) { me.air = false; me.lift = 0; if (w.lost === 'white water') { me.tell('stumble', {side: 0}); did.push('stumble'); me.leave('quiet'); me.fell = true; me.mode = 'under'; } else { me.tell('sit'); me.leave('quiet'); } }
-    else if (w.curl >= LENGTH - me.short() && !(w.air > 0) && !(w.up > 0) && me.landT > .4 && !H.roof) {   /* not in the middle of the way up, nor in the moment he lands */ if (me.n < 4) { me.tell('done', {n: me.n}); me.leave('quiet'); } else { me.tell('done', {n: 4}); me.go('in'); me.vf0 = me.vf; me.leaveIn(); } }
+    else if (w.curl >= LENGTH - me.short() && !(w.air > 0) && !H.roof && (!(w.up > 0) && me.landT > .4 || w.curl > LENGTH - me.short() + 30)) {   /* not in the middle of the way up, nor in the moment he lands; but whoever jumps on and on does not keep the wave alive for ever */ if (me.n < 4) { me.tell('done', {n: me.n}); me.leave('quiet'); } else { me.tell('done', {n: 4}); me.go('in'); me.vf0 = me.vf; me.leaveIn(); } }
     return during;
   }
   /** a swipe on the face, up, right, down, left: what it becomes depends on where the board is. Near the lip up means along the lip, close to the break or ahead of it; in the hollow only what one can hold */

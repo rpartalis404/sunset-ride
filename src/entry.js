@@ -1,11 +1,12 @@
 // THE FIRST MOMENT. The menu comes up at once (game/door.js), then a look at what this device can carry (shared/decide.js), then the game is fetched: everything, or in the light version only one ride. If nothing works, a few friendly words over the still picture instead of a black window.
 import './game/pages.css';   // the first words on the page wear their own look from the first moment
 import {decide, failed, webgl2} from './shared/decide.js';
+import {online} from './shared/online.js';
 import {Door} from './game/door.js';
 const Q = new URLSearchParams(location.search), TESTS = Q.has('manual'), STRAIGHT = TESTS || Q.has('place');   // tests, and ?place=park, go straight in without a menu
 // Every start leaves a trace in this browser: how far it came and what went wrong. If a phone runs out of memory the page simply disappears, and only this tells the next start (and check.html) about it
 const TRY = 'sunset.try', t0 = performance.now(), trace = {step: 'start', how: 'full', err: ''};
-window.__trace = (step, err = '') => { window.__alive?.(); trace.step = step; if (err && !trace.err) trace.err = String(err).slice(0, 400); trace.ms = Math.round(performance.now() - t0); trace.at = Date.now(); try { localStorage.setItem(TRY, JSON.stringify(trace)); } catch { /* a private window */ } };
+window.__trace = (step, err = '') => { window.__alive?.(); trace.step = step; if (err && !trace.err) trace.err = String(err).slice(0, 400); trace.ms = Math.round(performance.now() - t0); trace.at = Date.now(); online.step(step, trace.how, trace.ms, trace.err); try { localStorage.setItem(TRY, JSON.stringify(trace)); } catch { /* a private window */ } };
 addEventListener('error', e => { if (trace.step !== 'open') window.__trace(trace.step, e.message + ' ' + (e.filename ?? '').split('/').pop() + ':' + e.lineno); }); addEventListener('unhandledrejection', e => { if (trace.step !== 'open') window.__trace(trace.step, e.reason?.message ?? e.reason); });
 let life = performance.now(); window.__alive = () => { life = performance.now(); };   // every sign of progress
 addEventListener('pagehide', () => { if (!/^(open|chip lost|no chip)$/.test(trace.step)) window.__trace('left'); });   // somebody closed it while it was loading: that says nothing about the device
@@ -41,5 +42,5 @@ else {
   // a light version that waits for the choice (the last start did not get through): what every ride needs is fetched in the meantime, quietly
   if (version.light && !device.only) setTimeout(() => { for (const f of ['street', 'lines', 'far', 'hill', 'park', 'woods', 'shore', 'upper', 'roads', 'east', 'seen']) fetch(`./bake/${f}.bin`, {priority: 'low'}).catch(() => {}); }, 900);
 }
-// Visits are counted, and only at the public address (Cloudflare Web Analytics: page views and loading times). On your own computer and everywhere else nothing is sent. The number names the page, not a person.
+// Visits are counted, and only at the public address (Cloudflare Web Analytics: page views and loading times). On your own computer and everywhere else nothing is sent. The number names the page, not a person. What a ride tells the game's own server: shared/online.js.
 if (/^(www\.)?sunsetride\.online$/.test(location.hostname)) { const s = document.createElement('script'); s.type = 'module'; s.src = 'https://static.cloudflareinsights.com/beacon.min.js'; s.dataset.cfBeacon = '{"token": "8686f38a77424d83a9c29790741e5204"}'; document.head.append(s); }

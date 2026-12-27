@@ -1,6 +1,10 @@
-// How the page gets online: Cloudflare takes this repository, runs `npm run build` and serves the folder dist/ (Workers, static assets only: there is no server code).
+// How the page gets online: Cloudflare takes this repository, runs `npm run build` and hands out the folder dist/. Beside the files there is a little server for the counting and the shared high scores (server/); it is only asked below /api/. Its database is made by itself with the first start.
 {
   "name": "sunset-ride",
+  "main": "server/index.js",
   "compatibility_date": "2026-12-01",
-  "assets": {"directory": "./dist"}
+  "assets": {"directory": "./dist", "run_worker_first": ["/api/*"]},
+  "durable_objects": {"bindings": [{"name": "BOOK", "class_name": "Book"}]},
+  "exports": {"Book": {"type": "durable-object", "storage": "sqlite"}},
+  "observability": {"enabled": false}
 }

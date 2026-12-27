@@ -21,12 +21,12 @@ export class Door {
   constructor() {
     this.light = null; this.wants = null; this.alive = false; this.load = () => {}; this.said = word(); this.screen = new Screen(); this.pages = {};
     const at = () => Math.max(0, Math.min(2, memory.who));
-    this.start = new Start({pick: (row, v) => { if (row === 'ride') memory.who = v; if (row === 'rider') memory.rider = v; if (row === 'sky') memory.sky = v; if (row === 'evening') memory.day = (memory.day + (v < 0 ? 4 : 1)) % 5; remember(); this.tell(); }, go: () => this.go({ride: ORDER[at()]}), places: () => this.goto.open(), list: () => this.moves.open(['board', 'wave', 'bike'][at()]), settings: () => this.pause.open({when: EVENINGS[memory.day], where: 'Sunset Ride', log: false, home: false, rolling: false, settings: true})});
-    // the pages behind the three quiet links. They are made when somebody opens them for the first time
+    this.start = new Start({pick: (row, v) => { if (row === 'ride') memory.who = v; if (row === 'rider') memory.rider = v; if (row === 'sky') memory.sky = v; if (row === 'evening') memory.day = (memory.day + (v < 0 ? 4 : 1)) % 5; remember(); this.tell(); }, go: () => this.go({ride: ORDER[at()]}), places: () => this.goto.open(), scores: () => this.board.open(KINDS[at()]), list: () => this.moves.open(['board', 'wave', 'bike'][at()]), settings: () => this.pause.open({when: EVENINGS[memory.day], where: 'Sunset Ride', log: false, home: false, rolling: false, settings: true})});
+    // the pages behind the quiet links. They are made when somebody opens them for the first time
     const lazy = (name, make) => Object.defineProperty(this, name, {get: () => this.pages[name] ??= make()});
     lazy('moves', () => new Moves()); lazy('goto', () => new Goto({go: m => { memory.who = Math.max(0, ORDER.indexOf({east: 'park', hill: 'park'}[m.place] ?? m.place)); this.tell(); this.go({ride: ORDER[memory.who], at: {place: m.place, at: m.at, id: m.id}}); }}));
     lazy('board', () => new Scores(memory, () => {})); lazy('pause', () => new Pause({memory, remember, apply: () => {}, go: what => { if (what === 'moves') return this.moves.open(KINDS[at()]); if (what === 'goto') return this.goto.open(); if (what === 'scores') return this.board.open(); if (what === 'cards') return; this.pause.close(); }}));
-    this.keys = new Keys(() => {}, code => { for (const n of ['moves', 'goto', 'board', 'pause']) if (this.pages[n]?.on) return this.pages[n].key(code); if (this.start.on && this.start.key(code)) return true; if (code === 'KeyT') { this.moves.open(KINDS[at()]); return true; } if (code === 'Escape' && this.start.on) { this.start.links[2](); return true; } return false; });
+    this.keys = new Keys(() => {}, code => { for (const n of ['moves', 'goto', 'board', 'pause']) if (this.pages[n]?.on) return this.pages[n].key(code); if (this.start.on && this.start.key(code)) return true; if (code === 'KeyT') { this.moves.open(KINDS[at()]); return true; } if (code === 'Escape' && this.start.on) { this.start.links[3](); return true; } return false; });
     this.fingers = new Touch(this.keys);
     const poll = () => { if (this.alive) return; this.keys.poll(true); setTimeout(poll, 60); }; poll();
     this.screen.evening_(memory.day); if (this.said) { memory.who = Math.max(0, ORDER.indexOf(this.said.ride)); this.tell(); document.body.classList.remove('starting'); }   // on the way to the next ride: only the name and the bar
@@ -35,7 +35,7 @@ export class Door {
   /** the avenue the bar has reached at this moment */
   avenue() { const w = this.screen.wait; return name(w.roll?.children[Math.min(w.lines - 1, Math.floor(w.now * w.lines))]?.textContent ?? ''); }
   /** the menu shows what is chosen */
-  tell() { this.screen.evening_(memory.day); this.start.set({rider: memory.rider, sky: memory.sky || (memory.day === 1 ? 'fog' : 'sunset'), ride: Math.max(0, Math.min(2, memory.who)), best: KINDS.map(k => memory.scores[k]?.[0]?.v ?? 0), from: ['The start'], at: 0}); }
+  tell() { this.screen.evening_(memory.day); this.start.set({rider: memory.rider, sky: memory.sky || (memory.day === 1 ? 'fog' : 'sunset'), ride: Math.max(0, Math.min(2, memory.who)), best: KINDS.map(k => memory.points[k]?.[0]?.v ?? 0), from: ['The start'], at: 0}); }
   /** which version it will be. The full one begins to load now, the light one when it knows the ride */
   version(v) { this.light = v.light; this.screen.wait.version(v.light && (SAFARI && !v.gl ? 'safari' : 'light')); if (!v.light) return this.load(null); if (!this.said && !this.wants && CAREFUL) return; const o = this.said ?? this.wants ?? {ride: ORDER[Math.max(0, Math.min(2, memory.who))]}; this.ahead = o.ride; if (this.said) this.wants = this.said; this.load(o); }
   go(o) {

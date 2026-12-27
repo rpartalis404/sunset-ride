@@ -4,12 +4,13 @@ import {seen} from './glyphs.js';
 const RIDE = {KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'more', ArrowUp: 'more', KeyS: 'less', Space: 'sink', ArrowDown: 'sink'}, TRICK = {KeyZ: 0, KeyJ: 0, KeyX: 1, KeyK: 1, KeyC: 2, KeyL: 2, KeyV: 3, KeyI: 3};
 const ACT = {Enter: 'picture', KeyF: 'fog', KeyM: 'music', KeyT: 'tricks', Escape: 'pause', KeyP: 'pause', Backquote: 'tuning'};
 // a controller, standard layout: A sinks, X B Y and the right shoulder are the tricks, triggers are more and less, left shoulder takes the picture, the cross brings fog (up) and the trick list (down)
+const typing = e => e.target?.tagName === 'INPUT' && e.target.type !== 'range';   // a name for the list of high scores: letters are letters then
 const PAD = {sink: 0, trick0: 2, trick1: 1, trick2: 3, trick3: 5, picture: 4, less: 6, more: 7, music: 8, pause: 9, fog: 12, tricks: 13}, MENU = {up: 12, down: 13, left: 14, right: 15};
 export class Keys {
   constructor(onAction = () => {}, onAny = () => {}) {
     this.down = new Set(); this.act = onAction; this.any = onAny; this.tapMode = false; this.sunk = false; this.pad = {}; this.last = 0; this.trick = -1; this.tapped = -1; this.menu = {}; this.byThumb = false; this.out = {lean: 0, sink: false, more: false, less: false, trick: -1, thumb: false, size: 0, rest: false}; this.size = 0; this.look = [0, 0]; this.finger = null;
     if (typeof addEventListener === 'undefined') return;
-    addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey) return; if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Enter') e.preventDefault(); if (e.repeat) return; this.press(e.code, e); }, {passive: false});
+    addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey || typing(e)) return; if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Enter') e.preventDefault(); if (e.repeat) return; this.press(e.code, e); }, {passive: false});
     addEventListener('keyup', e => { if (/^(Meta|OS)/.test(e.code)) return this.clear(); this.release(e.code); });   // macOS hides key releases while Cmd is down
     addEventListener('blur', () => this.clear()); document.addEventListener('visibilitychange', () => { if (document.hidden) this.clear(); });
   }

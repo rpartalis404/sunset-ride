@@ -44,7 +44,7 @@ One thumb is enough: slide to lean, tap to jump. Sideways one sees more. With *A
 
 **Things to slide on:** curbs, handrails, garden walls, benches, planters, logs, fountain rims, the wave's lip, and the roofs of parked cars (hold Space for a second, steer toward the row, let go).
 
-**Points:** the harder the trick, the more. A combo lives in the air and on an edge: two different tricks in one jump count double, a trick onto a rail and another one off it three times. Edges are rails, walls, benches, logs, car roofs, the lip of a wave; the hollow wave carries a combo, too. Plain ground or plain water ends it, and the points are yours. The same trick again is worth less until ten others have passed. The number can be switched off in the settings. The best five of each ride are kept in this browser.
+**Points:** the harder the trick, the more. A combo lives in the air and on an edge: two different tricks in one jump count double, a trick onto a rail and another one off it three times. Edges are rails, walls, benches, logs, car roofs, the lip of a wave; the hollow wave carries a combo, too. Plain ground or plain water ends it, and the points are yours. The same trick again is worth less until ten others have passed. The number can be switched off in the settings. The best five of each ride are kept in this browser; at sunsetride.online a finished ride can also go on the list for everyone, with whatever name you type.
 
 **Three settings to try first.** The key left of 1 opens sliders: *Higher jumps*, *Faster*, *Camera further back*. They are remembered.
 
@@ -63,7 +63,9 @@ npm ci
 npm run build
 ```
 
-Then double-click `Play.command` on a Mac: the game opens in Chrome, and a small Terminal window stays open while you play. Close that window to stop. On any other computer `npm run preview` does the same. `npm run dev` is for working on the code. The game runs on your computer alone: settings, postcards and high scores stay in your browser, and nothing is sent anywhere. The public page counts its visits, nothing else (Cloudflare Web Analytics, which does not collect visitors' personal data).
+Then double-click `Play.command` on a Mac: the game opens in Chrome, and a small Terminal window stays open while you play. Close that window to stop. On any other computer `npm run preview` does the same. `npm run dev` is for working on the code. On your own computer nothing is sent anywhere: settings, postcards and high scores stay in your browser.
+
+**What the public page tells its server** (`src/shared/online.js`): it counts visits (Cloudflare Web Analytics, which does not collect visitors' personal data) and rides: which ride, rider and sky, how far, how long, how many points, what kind of device, how the start went. No names, no addresses, nothing that recognizes a person the next time. *Share rides and scores* in the settings turns the counting of rides off. Whoever finishes a ride can put a name on the shared list of high scores; it shows what they type and nothing else, and they can take it off again. The server is one small file with a database of its own (`server/`), in the same repository.
 
 ## How it is made
 
@@ -77,6 +79,7 @@ Plain JavaScript and three.js on WebGPU. No game engine, no bought models: every
 | `src/park` `east` | Golden Gate Park up to the lake, and from there to the plaza and Kezar |
 | `src/rider` `folk` `bus` `week` | the two riders and their moves, people, dogs, birds, the bus, small surprises |
 | `src/sound` `game` `shared` | sound and band, menus, camera and points, light and fog |
+| `server` | counts rides and keeps the shared high scores (a Cloudflare Worker). The game runs without it, too |
 | `public/bake` | the real map, packed into 3.3 MB. `tools/bake-*.mjs` made it from open records |
 | `reference` | the design notes: how it should feel, the map, the week, what trips you up in WebGPU. And the band |
 
