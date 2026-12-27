@@ -35,7 +35,8 @@ export const online = {
   async scores() { const q = new URLSearchParams(); for (const k of ['board', 'wave', 'bike']) { const p = this.fresh[k]?.points ?? memory.shared[k]?.points; if (p) q.set(k, p); } if (TEST) q.set('test', 1); try { return await (await fetch('./api/scores?' + q)).json(); } catch { return {no: 'away'}; } },
   /** a name for all rides that are waiting for one. {you: {board: {...}}, lists} or {no: why} */
   async enter(name) {
-    await this.told; const out = {you: {}}; let no = ''; memory.mine ||= id();
+    if (this.told && !(await this.told)?.ok && ride) { said = ''; await this.tell(); }   // the end of the ride got lost on its way: once more
+    const out = {you: {}}; let no = ''; memory.mine ||= id();
     for (const k of Object.keys(this.fresh)) { const r = await post('scores', {run: this.fresh[k].run, mine: memory.mine, name}); if (r.you) { out.you[k] = r.you; out.lists = r.lists; memory.shared[k] = {id: r.you.id, points: r.you.points}; memory.name = r.you.name; delete this.fresh[k]; } else { no = r.no ?? 'away'; if (/^(ride|whole|fair|used)$/.test(no)) delete this.fresh[k]; else break; } }
     remember(); keep(); return out.lists ? out : {no};
   },
