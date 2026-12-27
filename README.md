@@ -34,8 +34,9 @@ A Bluetooth controller works too: stick, A to jump, X B Y and the right shoulder
 | Finger | What it does |
 |---|---|
 | Left thumb | slide left or right to lean, up for faster, down for slower |
-| Right thumb | hold to sink, let go to jump. Longer hold, higher jump |
-| Swipe with the right thumb | a trick, one for each direction, other ones while the left thumb leans. Keep the thumb down after a swipe to hold a grab or a slide |
+| Right thumb | hold to sink, let go to jump. Longer hold, higher jump. On the wave: up and over the lip |
+| Swipe with the right thumb | a trick. The direction says which kind, how long the thumb was down before says how big. One swipe, one trick. Keep the thumb down after it to hold a grab or to slide along the lip of the wave |
+| The ring under it | grows brighter: a bigger trick. Lights up: let go or swipe now and you land on a rail, a wall, a log |
 | Drag in the sky | look around |
 | The two round buttons | take a picture (hold it for slow motion), pause |
 
@@ -43,7 +44,7 @@ One thumb is enough: slide to lean, tap to jump. Sideways one sees more. With *A
 
 **Things to slide on:** curbs, handrails, garden walls, benches, planters, logs, fountain rims, the wave's lip, and the roofs of parked cars (hold Space for a second, steer toward the row, let go).
 
-**Points:** every different thing in one flow multiplies: a jump, a flip, a slide, a carve. Landing square into something ends the flow, nothing else. The number can be switched off in the settings. The best five of each ride are kept in this browser.
+**Points:** the harder the trick, the more. A combo lives in the air and on an edge: two different tricks in one jump count double, a trick onto a rail and another one off it three times. Edges are rails, walls, benches, logs, car roofs, the lip of a wave; the hollow wave carries a combo, too. Plain ground or plain water ends it, and the points are yours. The same trick again is worth less until ten others have passed. The number can be switched off in the settings. The best five of each ride are kept in this browser.
 
 **Three settings to try first.** The key left of 1 opens sliders: *Higher jumps*, *Faster*, *Camera further back*. They are remembered.
 
@@ -126,4 +127,4 @@ On a MacBook with an M1 and 16 GB, December 26, 2026, in Chrome. `npm run check`
 - **Sharpness:** on a doubled (Retina) screen an M1 draws 1.1 to 1.25 times the window's pixels, not 1.5, because smooth comes first.
 - **Light version:** leaves close to the camera are few and large, driving cars have plain wheels, the park on Friday has no lanterns. The next ride opens the page anew, so the music begins again with the first touch. No bus ride back to the tower. Echoes are shorter and small sounds repeat sooner, because phones have little room.
 - **iPhone:** its side switch silences the game, too. Before iOS 18.4 the band cannot be heard at all.
-- **Tried only on one Mac:** in Chrome, in Safari's engine and in an iPhone simulator. The first version did not start on a real iPhone 14 and a MacBook of 2015; the light version was made for them and is still to be tried there. Nobody has tried Windows, Edge, Firefox or a real controller.
+- **Tried only on one Mac:** in Chrome, in Safari's engine and in an iPhone simulator. On a real iPhone 14 the light version works (December 26). The MacBook of 2015 it was also made for has not been tried again yet, and nobody has tried Windows, Edge, Firefox or a real controller.

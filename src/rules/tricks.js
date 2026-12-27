@@ -42,6 +42,17 @@ export const slideOf = (kind, b, lean) => { const of = SLIDES[kind].filter(s => 
 export const slideName = (kind, id, w) => id === 'ride' ? `${UNDER[w?.kind] ?? 'Rail'} ride` : SLIDES[kind].find(s => s.id === id)?.name ?? '';
 // the thumb alone (Space in the air) does an easy one by itself, each time another: small ones, and harder ones when there is much air. Held on, it becomes the first grab
 const EASY = {board: [['flip', 'shove', 'heel'], ['tre', 'hard', 'impossible', 'double']], bike: [['bars', 'flat', 'onehand'], ['tailwhip', 'cancan', 'wings', 'nofoot']]}, KEPT = {board: 'grab', bike: 'wings'};
+// TWO THUMBS (game/touch.js). The way of the swipe says which kind of trick, how long the thumb was down before it says how big: [quick, held half a second, held a whole second, the same while leaning]. One swipe, one trick
+export const THUMB = {
+  board: [['flip', 'hard', 'double'], ['grab', 'stale', 'method'], ['shove', 'bigshove', 'tre'], ['heel', 'impossible', 'backflip', 'mctwist']],
+  bike: [['bars', 'tailwhip', 'truck'], ['wings', 'cancan', 'superman'], ['flat', 'turndown', 'nofoot'], ['xup', 'spin', 'backflip', 'frontflip']],
+  air: [['around', 'around', 'rodeo'], ['slob', 'method', 'superman'], ['shove', 'shove', 'shove'], ['alley', 'alley', 'backflip']]};
+const HELD = [.42, .88];
+/** 0, 1 or 2: how big a trick is asked for by a thumb that was down for so many seconds before it swiped. Held and swiped in one go it is one big trick; held, let go and swiped again it is a high jump with room for two quick ones */
+export const sizeOf = held => held >= HELD[1] ? 2 : held >= HELD[0] ? 1 : 0;
+/** the trick of a swipe: the size that was asked for, or the next smaller one when there is not enough air for it, or null */
+export function pickThumb(kind, b, size, lean, air = 9, spare = .06) {
+  const row = THUMB[kind]?.[b]; if (!row) return null; const list = TRICKS[kind]; for (let k = size; k >= 0; k--) { const id = k === 2 && lean && row[3] || row[k], t = list.find(t => t.id === id && (t.dir !== 'left' || lean <= 0 || !t.whole)) ?? list.find(t => t.id === id); if (t && air - spare >= t.least) return t; } return null; }
 /** which one: button 0..3, lean -1 | 0 | 1, up: W is down, air: seconds left. Without enough air it is the plain one of that button, then any of its group that fits, or null */
 export function pick(list, button, lean, up, air = 9, spare = .06) {
   const dir = lean < 0 ? 'left' : lean > 0 ? 'right' : up ? 'up' : '', of = list.filter(t => t.b === button), fits = t => t && air - spare >= t.least; if (!of.length) return null;
@@ -51,17 +62,17 @@ export function pick(list, button, lean, up, air = 9, spare = .06) {
 export const trickState = o => Object.assign(o, {trick: null, styleSide: 1, asked: null, byThumb: false, holds: -1, btn: -1, whirl: null, nth: o.nth ?? 0, upAt: -9, upHeld: false, tap: false});
 /** a button that has just gone down, or -1. Asked once a step. W held down for speed is no direction (or the plain tricks would never come at full speed); W tapped shortly before the button, or any time in this air, is: me.tap */
 export const button = (me, key) => { if (key.more && !me.upHeld) me.upAt = me.t; me.upHeld = !!key.more; const ago = me.t - me.upAt; me.tap = ago < .35 || me.upHeld && (ago < .6 || !!me.air && ago < me.airT); const b = key.trick ?? -1, hit = b >= 0 && b !== me.btn ? b : -1; me.btn = b; return hit; };
-export const ask = (me, hit, key) => { me.asked = {b: hit, lean: Math.sign(key.lean ?? 0), up: me.tap}; };
+export const ask = (me, hit, key) => { me.asked = {b: hit, lean: Math.sign(Math.abs(key.lean ?? 0) > .3 ? key.lean : 0), up: me.tap, thumb: !!key.thumb, size: key.size ?? 0}; };
 /** a button on the ground: the rider pops by himself, just high enough for what was asked. Returns how long Space would have been down for that */
-export const popFor = (kind, me, hit, key, legs, g) => heldFor(pick(TRICKS[kind], hit, key.lean ?? 0, me.tap).long + .17, legs, g);
+export const popFor = (kind, me, hit, key, legs, g) => heldFor((key.thumb ? pickThumb(kind, hit, key.size ?? 0, 0) : pick(TRICKS[kind], hit, key.lean ?? 0, me.tap)).long + .17, legs, g);
 /** one step in the air. hit: button that went down, pressed: Space went down. Every trick that begins ends before the wheels touch */
 export function airTricks(me, key, kind, hit, pressed, did) {
-  const Y = TUNING.style, list = TRICKS[kind], on = me.style >= 0 && me.style < 1; if (hit >= 0) ask(me, hit, key); else if (pressed) me.asked = {b: 4, lean: 0, up: false};
+  const Y = TUNING.style, list = TRICKS[kind], on = me.style >= 0 && me.style < 1; if (hit >= 0) ask(me, hit, key); else if (pressed && !key.rest) me.asked = {b: 4, lean: 0, up: false};   // (a thumb that only rests in the air gets ready for the next jump)
   if (on && me.asked) me.slow = Math.min(me.slow, Math.max(me.trick?.least ?? Y.quick, (me.airLeft - Y.spare - .34) / (1 - me.style)));   // the next one is waiting: this one hurries, so that both fit
   if (me.asked && !on) {
     const q = me.asked, thumb = q.b === 4, fits = t => me.airLeft - Y.spare >= t.least; me.asked = null; let t = null;
-    if (me.tricks < Y.most) { if (thumb) { const [few, many] = EASY[kind], L = me.airLeft > .64 ? many : few; for (let k = 0; k < L.length && !t; k++) { const c = list.find(r => r.id === L[(me.nth + k) % L.length]); if (fits(c)) t = c; } me.nth++; } else t = pick(list, q.b, q.lean, q.up, me.airLeft, Y.spare); }
-    if (t) { me.trick = t; me.styleName = t.id; me.styleSide = q.lean || (t.dir === 'left' ? -1 : t.dir === 'right' ? 1 : me.nth % 2 ? 1 : -1); me.style = 0; me.styleAt = me.t; me.slow = t.long; me.byThumb = thumb; me.holds = thumb ? -1 : q.b; me.tricks++; me.styles++; did.push('style'); me.tell('style', {name: t.id, n: me.tricks, label: t.name});
+    if (me.tricks < Y.most) { if (thumb) { const [few, many] = EASY[kind], L = me.airLeft > .64 ? many : few; for (let k = 0; k < L.length && !t; k++) { const c = list.find(r => r.id === L[(me.nth + k) % L.length]); if (fits(c)) t = c; } me.nth++; } else t = q.thumb ? pickThumb(kind, q.b, q.size, q.lean, me.airLeft, Y.spare) : pick(list, q.b, q.lean, q.up, me.airLeft, Y.spare); }
+    if (t) { me.trick = t; me.styleName = t.id; me.styleSide = q.lean || (t.dir === 'left' ? -1 : t.dir === 'right' ? 1 : me.nth % 2 ? 1 : -1); me.style = 0; me.styleAt = me.t; me.slow = t.long; me.byThumb = thumb; me.holds = thumb ? -1 : q.b; me.tricks++; me.styles++; did.push('style'); me.tell('style', {name: t.id, n: me.tricks, label: t.name, size: q.thumb ? q.size : 0});
       if (t.whole?.[0]) { const w = me.styleSide, a = me.spin.angle; me.whirl = {from: a, to: 180 * Math.round(a / 180) + w * 360 * t.whole[0]}; } }
     else if (thumb) me.held = 0; }
   if (me.style >= 0 && me.style < 1) {

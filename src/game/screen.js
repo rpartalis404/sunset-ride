@@ -22,8 +22,8 @@ export class Screen {
   tip(o) {
     const e = this.tipEl; if (!e) return; if (o) { const is = o.say + hand.now; if (this.tipIs !== is) { this.tipIs = is; this.tipWords.innerHTML = spell(o.say); } flag(e, 'down', o.down && !o.done); flag(e, 'done', o.done); const f = Math.round(o.fill * 60) / 60; if (this.fill !== f) { this.fill = f; this.bar.style.transform = `scaleX(${f})`; } } show(e, !!o);
   }
-  /** what you have just done, small, below the rider: 'Kickflip + Indy'. '' takes it away */
-  tricks(text) { if (text) say(this.trickEl, text); show(this.trickEl, !!text); }
+  /** what you have just done, small, below the rider: 'Kickflip + Indy', and what it brought once it is won: '+640'. '' takes it away */
+  tricks(text, won = '') { const e = this.trickEl; if (!e) return; if (text) { say(e.firstElementChild, text); say(e.lastElementChild, won); } show(e, !!text); }
   /** points, quiet in the corner: the number runs after the real one, below it what is still in the air: 620 x 2. total null: nothing there */
   points(dt, total, more = '') { const e = this.scoreEl; if (!e) return; if (total === null) { show(e, false); return; } show(e, true); const had = this.sum || 0, d = total - had; this.sum = Math.abs(d) < 6 || d < 0 ? total : had + d * (1 - 2 ** (-dt / .12)); const n = Math.round(this.sum / 10) * 10; if (this.sumIs !== n) { this.sumIs = n; say(e.firstElementChild, n.toLocaleString('en-US')); } say(e.lastElementChild, more); flag(e, 'live', !!more); }
   /** what a key has just switched, in the corner for two and a half seconds: a small drawing and one word, 'Fog', 'Sunset'. It answers at once, the sky itself takes its time */

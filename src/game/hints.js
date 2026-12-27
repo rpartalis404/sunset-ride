@@ -22,7 +22,8 @@ const LAND = [
   {id: 'rail', say: h => `{sink} Jump beside the ${NAMED[h.wall?.kind] ?? 'curb'} to slide on it`, when: (h, r, c) => h.jumps > 1 && !r.air && rail(h, r, c), down: sink, done: h => h.slides > 0, long: 5},
   {id: 'higher', say: '{sink} Hold longer to jump higher', when: (h, r) => h.jumps > 2 && !r.air && soon(h, r, 1.4, 3.4), down: sink, fill: true, done: h => h.longest > .95},
   {id: 'roof', say: '{right} + {sink} Hold longer, steer at a parked car: over its roof', when: (h, r, c) => h.slides > 0 && h.longest > .7 && !r.air && r.mode === 'roll' && c.kind === 'board' && roofs(r, c), down: k => k.sink, fill: true, done: h => h.roofs > 0, long: 7},
-  {id: 'mixed', say: '{left}{trick0} Together: another trick', when: h => h.presses > 3, down: k => k.trick >= 0 && k.lean !== 0, done: h => h.mixed > 0},
+  {id: 'mixed', say: '{left}{trick0} Together: another trick', when: h => h.presses > 3, down: k => k.trick >= 0 && k.lean !== 0, done: h => thumbs() ? h.big > 0 : h.mixed > 0},
+  {id: 'combo', say: '{trick0 trick1 trick2 trick3} A trick off the edge: the points multiply', when: (h, r) => h.slides > 1 && r.mode === 'slide', down: trick, done: h => h.linked > 0, long: 4},
   {...PICTURE, when: h => h.t > 48}, {...VIEW, when: h => h.t > 66 && (!h.touch || thumbs())}, LIST, {...FOG, when: h => h.t > 100},
   {id: 'stop', say: '{less} Hold to stop and sit', when: h => h.t > 165, down: less, done: h => h.lessT > 1.2}];
 const wave = (r, n, t) => r.part === 'wave' && r.mode !== 'under' && r.n >= n && r.pt > t, quiet = (r, n) => r.part === 'quiet' && r.n >= n && r.pt > 3;
@@ -30,7 +31,8 @@ const SEA = [
   {...VIEW, when: (h, r) => quiet(r, 0) && (!h.touch || thumbs())},
   {id: 'face', say: '{left right} Down the wave, up the wave', when: (h, r) => wave(r, 0, 9), down: lean, done: h => h.leanT > .5},
   {id: 'ontricks', say: '{trick0 trick1 trick2} Tricks on the wave', when: (h, r) => wave(r, 1, 5), down: trick, done: h => h.presses > 0},
-  {id: 'fly', say: '{sink} Hold longer, let go, fly off the top', when: (h, r) => wave(r, 1, 14), down: sink, fill: true, done: h => h.longest > .95},
+  {id: 'fly', say: '{sink} Hold longer to fly higher', when: (h, r) => wave(r, 1, 14), down: sink, fill: true, done: h => h.longest > .95},
+  {id: 'above', say: '{trick0 trick1 trick2 trick3} Tricks above the wave', when: (h, r) => h.jumps > 1 && wave(r, 1, 3) && !r.air, down: trick, done: h => h.flown > 0},
   {id: 'race', say: '{more} Race ahead of the wave', when: (h, r) => wave(r, 2, 5), down: more, done: h => h.moreT > .9},
   {id: 'hollow', say: '{less} Slow down: the wave closes over you', when: (h, r) => wave(r, 2, 14), down: less, done: h => h.lessT > .7},
   {id: 'paddle', say: '{more} Paddle on to the next wave', when: (h, r) => quiet(r, 1), down: more, done: h => h.moreT > .4},
@@ -38,14 +40,14 @@ const SEA = [
 // the same tips for somebody with two thumbs (touch.js). null: makes no sense there, stays away
 const THUMBS = {
   around: '{left right} Slide your left thumb around cars and people', lean: '{left right} Slide your left thumb to lean', more: '{more} Slide it up to go faster', tricks: '{trick0 trick1 trick2 trick3} Swipe with your right thumb: a trick', towed: '{trick0 trick1 trick2 trick3} Jump and swipe behind the bike', stairs: '{trick0 trick1 trick2 trick3} Swipe on the stairs: jump and trick',
-  handrail: '{left}{sink} Lean left and let go: onto the handrail', rail: h => `{sink} Jump beside the ${NAMED[h.wall?.kind] ?? 'curb'} to slide on it`, higher: '{sink} Hold longer to jump higher', roof: '{right}{sink} Hold longer, lean at a parked car: over its roof', mixed: '{left}{trick0} Lean and swipe: another trick',
+  handrail: '{left}{sink} Lean left and let go: onto the handrail', rail: h => h.wall?.kind && h.wall.kind !== 'curb' ? `{sink} Hold. The ring lights up: let go, onto the ${NAMED[h.wall.kind]}` : '{sink} Jump beside the curb to slide on it', higher: '{sink} Hold longer to jump higher', roof: '{right}{sink} Hold longer, lean at a parked car: over its roof', mixed: '{sink}{trick0} Hold longer before you swipe: a bigger trick', combo: '{trick0 trick1 trick2 trick3} Swipe off the edge: the points multiply', above: '{sink}{trick0} Hold, then swipe: a trick above the wave',
   picture: '{picture} Take a picture', view: '{look} Drag in the sky to look around', list: '{pause} Every trick is listed on the pause page', fog: h => h.fog ? '{pause} Clear the fog on the pause page' : '{pause} Let the fog in on the pause page', stop: '{less} Slide down and hold to stop and sit',
-  face: '{left right} Left thumb: down the wave, up the wave', ontricks: '{trick0 trick1 trick2} Swipe: tricks on the wave', fly: '{sink} Hold longer, let go, fly off the top', race: '{more} Slide up to race ahead of the wave', hollow: '{less} Slide down: the wave closes over you', paddle: '{more} Slide up to paddle to the next wave'};
-const FIRST = {verb: ['{sink} Hold with your right thumb', '{sink} Let go to jump', '{sink} Tap with your right thumb', '{sink} Tap again to jump'], drop: ['{sink} Hold with your right thumb to drop down', '{sink} Let go to climb', '{sink} Tap to drop down the wave', '{sink} Tap again to climb']};
+  face: '{left right} Left thumb: down and up the wave', ontricks: '{trick0 trick1 trick2 trick3} Swipe: tricks on the wave', fly: '{sink} Hold longer to fly higher', race: '{more} Slide up to race ahead of the wave', hollow: '{less} Slide down: the wave closes over you', paddle: '{more} Slide up to paddle to the next wave'};
+const FIRST = {verb: ['{sink} Hold with your right thumb', '{sink} Let go to jump', '{sink} Tap with your right thumb', '{sink} Tap again to jump'], drop: ['{sink} Hold with your right thumb', '{sink} Let go to fly off the top', '{sink} Tap to drop down the wave', '{sink} Tap again to fly off the top']};
 const OWN = new Set(['verb', 'drop', ...LAND.map(o => o.id), ...SEA.map(o => o.id)]);
 export class Hints {
   constructor(learned, save) { this.k = learned; this.save = save; this.on = true; this.tap = false; /* touch: no mouse here. viewed: how far the view was turned, in pixels */ this.touch = false; this.shown = {}; this.out = {id: '', say: '', down: false, fill: 0, done: false}; this.reset(); }
-  reset() { Object.assign(this, {t: 0, gap: 0, tip: null, tipT: 0, doneT: 0, held: 0, longest: 0, leanT: 0, moreT: 0, lessT: 0, jumps: 0, slides: 0, roofs: 0, towed: 0, stepped: 0, railed: 0, presses: 0, mixed: 0, viewed: 0, fell: 0, was: -1, look: 0, step: 0, stepT: 0, wall: null}); }
+  reset() { Object.assign(this, {t: 0, gap: 0, tip: null, tipT: 0, doneT: 0, held: 0, longest: 0, leanT: 0, moreT: 0, lessT: 0, jumps: 0, slides: 0, roofs: 0, towed: 0, stepped: 0, railed: 0, presses: 0, mixed: 0, big: 0, linked: 0, flown: 0, off: false, viewed: 0, fell: 0, was: -1, look: 0, step: 0, stepT: 0, wall: null}); }
   learn(id) { if (!OWN.has(id) || this.k[id]) return; this.k[id] = 1; this.save(); if (this.tip?.id === id) this.doneT = 1e-3; }
   again() { for (const id in this.k) delete this.k[id]; this.shown = {}; this.reset(); this.save(); }
   /** seconds until the road falls away: the next good place to let go */
@@ -55,7 +57,7 @@ export class Hints {
   update(dt, now, key, news) {
     const r = now.ride, sea = now.name === 'sea'; if (r.still || r.ended || !this.on || !sea && now.course.end - r.s < 90) { this.tip = null; return null; }   /* the last meters to the log are quiet */
     this.t += dt; this.gap += dt; if (this.fell > 0) this.fell += dt; const L = !sea;
-    const on = L && now.course.stairs?.[Math.floor(r.s)]; for (const n of news) { if (n.what === 'rise') { if (r.mode === 'tow') this.towed++; else if (on) this.stepped++; } else if (n.what === 'slide' && on) this.railed++;
+    const on = L && now.course.stairs?.[Math.floor(r.s)]; for (const n of news) { if (n.what === 'rise') { if (r.mode === 'tow') this.towed++; else if (on) this.stepped++; } else if (n.what === 'slide' && on) this.railed++; if (n.what === 'slide off') this.off = true; else if (n.what === 'land') this.off = false; else if (n.what === 'style' && !n.slide && !n.lip) { if (n.size > 0) this.big++; if (this.off && r.air) this.linked++; if (sea && r.air) this.flown++; }
       if (n.what === 'rise' || n.what === 'style' && n.lip) this.jumps++; else if (n.what === 'slide') { this.slides++; if (n.kind === 'car') this.roofs++; } else if (n.what === 'stumble') { this.fell = dt; this.leanT = 0; } }
     if (key.sink) this.held += dt; else { if (this.held > 0) this.longest = Math.max(this.longest, this.held); this.held = 0; } if (key.lean) this.leanT += dt; if (key.more) this.moreT += dt; if (key.less) this.lessT += dt;
     if (key.trick >= 0 && key.trick !== this.was) { this.presses++; if (key.lean) this.mixed++; } this.was = key.trick;
@@ -80,6 +82,6 @@ export class Hints {
     this.stepT += dt; if (this.step === 0) {   // waits up to 14 seconds, then keeps quiet for as long
       if (this.held > .28) { this.step = 1; this.stepT = 0; } else if (this.t < .9 || this.stepT % 28 > 14) return null; this.say = thumbs() ? FIRST[id][T ? 2 : 0] : T ? sea ? '{sink} Tap to drop down the wave' : '{sink} Tap to crouch' : sea ? '{sink} Hold to drop down the wave' : '{sink} Hold to crouch'; return show(this.say, loaded(this.held)); }
     if (!key.sink) { if (r.air || sea || this.jumps > 0) { this.k[id] = 1; this.save(); this.doneT = 1e-3; return show(this.say, 1); } if (this.stepT > .2) { this.step = 0; this.stepT = 0; } return show(this.say, 0); }
-    if (sea ? r.h < .35 : this.edge(r) < .75 || this.stepT > 2.4) this.say = thumbs() ? FIRST[id][T ? 3 : 1] : T ? sea ? '{sink} Tap again to climb' : '{sink} Tap again to jump' : sea ? '{sink} Let go to climb' : '{sink} Let go to jump'; return show(this.say, loaded(this.held));
+    if (sea ? r.h < .35 : this.edge(r) < .75 || this.stepT > 2.4) this.say = thumbs() ? FIRST[id][T ? 3 : 1] : T ? sea ? '{sink} Tap again to fly off the top' : '{sink} Tap again to jump' : sea ? '{sink} Let go to fly off the top' : '{sink} Let go to jump'; return show(this.say, loaded(this.held));
   }
 }

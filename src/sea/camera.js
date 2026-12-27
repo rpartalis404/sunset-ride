@@ -46,6 +46,8 @@ export class SeaCamera {
       const a0 = atan2(f.x, -f.z), r0 = hypot(f.x, f.z), bx = w.x - S.x, bz = w.z - S.z, a1 = atan2(bx, -bz), r1 = hypot(bx, bz), a = a0 + wrap(a1 - a0) * e, r = lerp(r0, r1, e); x = S.x + sin(a) * r; z = S.z - cos(a) * r; y = lerp(f.y + (M.part === 'sky' ? S.y - f.at : 0), w.y, e); yaw = f.yaw + wrap(w.yaw - f.yaw) * e; pitch = lerp(f.pitch, w.pitch, e); fov = lerp(f.fov, w.fov, e); }
     // the water never runs through the camera, except on purpose
     if (M.part !== 'dive' && !M.fell && M.level) { const low = M.level(x, z) + .42; this.over = near(this.over ?? 0, max(0, low - y), low > y ? .10 : .6, dt); y += this.over; }
+    // an upright phone sees only a third as far to the sides: there the rider stays in the middle half of the picture
+    if (cam.aspect < 1 && !M.fell && M.part !== 'dive') { const at = atan2(S.x - x, z - S.z), edge = Math.atan(Math.tan(fov * R / 2) * cam.aspect * .5), off = wrap(at - yaw); yaw += off - max(-edge, min(edge, off)); }
     this.idle = M.lean || M.sink || M.air ? 0 : this.idle + dt;
     this.last = {x, y, z, yaw, pitch, fov}; yaw += this.look[0]; pitch += this.look[1]; cam.position.set(x, y, z); cam.fov = fov; cam.up.set(0, 1, 0); cam.lookAt(x + sin(yaw) * cos(pitch), y + sin(pitch), z - cos(yaw) * cos(pitch)); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); this.snap = false; this.at = [x, y, z]; void X3; void S3; void asin; void UP;
   }

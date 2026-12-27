@@ -1,18 +1,20 @@
 // FINGERS. The whole game on a phone, with two thumbs or only one, and nothing on the screen but two small buttons:
 //   left half      rest the thumb and slide it: left and right lean, up is faster, down is slower. A short tap: a small jump
-//   right half     hold and let go: jump, the longer the higher. Swipe: a trick, one for each direction, others while the left thumb leans. Keep the thumb down after a swipe to hold on (a grab, a slide on an edge)
+//   right half     hold and let go: jump, the longer the higher. Swipe: a trick. The direction says which kind, and how long the thumb was down before says how big (rules/tricks.js, THUMB). From the ground it jumps by itself.
+//                  One touch, one trick: the next one needs the thumb to come up first. Keep it down after a swipe to hold on (a grab, a slide along the lip of the wave)
 //   the sky        drag there to look around
 //   only one thumb: on the right it leans, too, when it is dragged slowly
 // Nobody has to touch anything: the ride goes on by itself, as with the keys. The round button at the top right is the pause on a ride and closes every page.
 //   const fingers = new Touch(keys, {mode, look})     mode(): 'ride' on the ground, 'air' while flying, 'film' (a tap goes on), 'prints' (the pictures on the log: swipe, tap), '' somebody else's turn
-//   look(x, y): the view is dragged, in pixels.   keys.input() asks put(o) once a step.   keys.any('Touch') is called inside every real touch: only there an iPhone lets the sound begin
+//   edge(): would letting go right now end on an edge? then the ring lights up     look(x, y): the view is dragged, in pixels.   keys.input() asks put(o) once a step.   keys.any('Touch') is called inside every real touch: only there an iPhone lets the sound begin
 import {hand, seen, finger} from './glyphs.js';
+import {sizeOf} from '../rules/tricks.js';
 const REACH = 58, SOFT = 5, UP = 34, DOWN = 38, EDGE = 20;   // CSS pixels: full lean, the still middle, more, less, the strip on the left that belongs to the browser
 const TAP = 230, FAR = 13, PULSE = 85, SWIFT = .24, LOFTY = .14, LONG = 22, REST = 150;   // ms: how short a tap is, px: how still, ms: how long its small jump is pressed, px a ms: what is a swipe, and in the air, where nobody wants to lean slowly, already a lazy one, px: how long, ms: a thumb that rests in the air
 const {abs, sign, min, max, hypot} = Math, now = () => performance.now(), soft = d => { const k = min(1, max(0, abs(d) - SOFT) / (REACH - SOFT)); return sign(d) * k * (.62 + .38 * k); };
 export class Touch {
   constructor(keys, {mode = null, look = () => {}} = {}) {
-    Object.assign(this, {keys, look, left: null, right: null, eye: null, other: null, pulse: 0, asked: -999, lean: 0, more: false, less: false, sink: false, trick: -1, late: 0, fill: 0}); this.mode = mode ?? (() => document.body.classList.contains('riding') && !document.body.classList.contains('resting') ? 'ride' : '');
+    Object.assign(this, {keys, look, left: null, right: null, eye: null, other: null, pulse: 0, asked: -999, lean: 0, more: false, less: false, sink: false, trick: -1, late: 0, fill: 0, size: 0}); this.mode = mode ?? (() => document.body.classList.contains('riding') && !document.body.classList.contains('resting') ? 'ride' : '');
     if (typeof document === 'undefined') return; keys.finger = this; const e = this.el = document.createElement('div'); e.id = 'fingers';
     e.innerHTML = `<button type="button" class="shot" aria-label="Take a picture">${finger('picture')}</button><button type="button" class="halt" aria-label="Pause, or close the page">${finger('pause')}${finger('cross')}</button><i class="ring"><b></b></i><i class="hold"><b></b></i>`; document.body.append(e); this.ring = e.querySelector('.ring'); this.dot = this.ring.firstElementChild; this.held = e.querySelector('.hold'); this.core = this.held.firstElementChild;
     const on = (name, f, o = {passive: false}) => addEventListener(name, f, o);
@@ -50,9 +52,9 @@ export class Touch {
   /** the right thumb: fast is a swipe, slow is leaning (for whoever plays with one thumb). Reckoned with the finger's own times, because a slow phone tells several steps at once; a rest before the swipe counts for a moment only */
   swipe(f, ev) {
     const all = ev.getCoalescedEvents?.(); for (const e of all?.length ? all : [ev]) { f.own += max(0, min(50, e.timeStamp - f.last)); f.last = e.timeStamp; f.trail.push([f.own, e.clientX, e.clientY]); } while (f.trail.length > 2 && f.own - f.trail[0][0] > 150) f.trail.shift();
+    if (f.swiped) return;   // one touch, one trick. Before, thumbs that just went around in circles did a hundred and fifty a minute
     const t = now(), [t1, x1, y1] = f.trail[0], x = f.x - x1, y = f.y - y1, far = hypot(x, y), ms = max(8, f.own - t1);
-    if (far > LONG && far / ms > (this.mode() === 'air' ? LOFTY : SWIFT)) { const b = abs(x) > abs(y) ? x > 0 ? 1 : 3 : y < 0 ? 0 : 2; if (b === f.dir && f.swiped) return; f.dir = b; f.swiped = true; f.trail = [[f.own, f.x, f.y]]; f.slow = false; this.late = 0; this.sink = false; if (this.keys.tapMode) this.keys.sunk = false; this.trick = this.keys.tapped = b; this.asked = t; this.tick(12); this.flash(f, b); return; }
-    if (f.swiped) return;
+    if (far > LONG && far / ms > (this.mode() === 'air' ? LOFTY : SWIFT)) { const b = abs(x) > abs(y) ? x > 0 ? 1 : 3 : y < 0 ? 0 : 2; f.swiped = true; f.trail = [[f.own, f.x, f.y]]; f.slow = false; this.late = 0; this.sink = false; if (this.keys.tapMode) this.keys.sunk = false; this.trick = this.keys.tapped = b; this.keys.byThumb = true; this.keys.size = sizeOf((t - f.t0 - ms) / 1000); this.asked = t; this.tick(12); this.flash(f, b); return; }
     if (f.far > FAR && this.late) this.late = max(this.late, t + 60); if (!this.left && f.far > 20) f.slow = true; f.lean = f.slow ? soft(f.x - f.x0) : 0; if (f.slow && abs(f.x - f.x0) > REACH * 1.15) f.x0 = f.x - sign(f.x - f.x0) * REACH * 1.15;
   }
   up(ev, lost = false) {
@@ -71,11 +73,11 @@ export class Touch {
   put(o) {
     if (!this.left && !this.right && !this.pulse) return; const t = now(); if (this.late && t > this.late) this.press(); if (this.pulse && t > this.pulse) this.pulse = 0;
     let lean = this.left ? this.lean : this.right?.lean ?? 0; if (t - this.asked < 130 && abs(lean) < .5) lean = 0;   /* a thumb that only rests a little beside its middle does not make another trick out of a swipe */
-    if (abs(lean) > abs(o.lean)) o.lean = lean; if (this.sink || this.pulse) o.sink = true; if (this.more) o.more = true; if (this.less) o.less = true; if (o.trick < 0 && this.trick >= 0) o.trick = this.trick;
-    if (this.right) { const k = this.sink ? min(1, (t - this.right.t0) / 1000) : 0; if (abs(k - this.fill) > .02 || !k !== !this.fill) { this.fill = k; this.core.style.transform = `scale(${(.42 + .58 * k).toFixed(3)})`; } }
+    if (abs(lean) > abs(o.lean)) o.lean = lean; if (this.sink || this.pulse) o.sink = true; if (this.more) o.more = true; if (this.less) o.less = true; if (o.trick < 0 && this.trick >= 0) { o.trick = this.trick; o.thumb = true; o.size = this.keys.size; } if (this.sink) o.rest = true;
+    if (this.right) { const k = this.sink ? min(1, (t - this.right.t0) / 1000) : 0, z = this.sink ? sizeOf((t - this.right.t0) / 1000) : 0; if (z !== this.size) { this.size = z; this.held.classList.toggle('mid', z === 1); this.held.classList.toggle('big', z === 2); if (z) this.tick(5); } const e = this.sink && !!this.edge?.(); if (e !== this.lit) { this.lit = e; this.held.classList.toggle('now', e); if (e) this.tick(10); } if (abs(k - this.fill) > .02 || !k !== !this.fill) { this.fill = k; this.core.style.transform = `scale(${(.42 + .58 * k).toFixed(3)})`; } }
   }
   /* what one sees: a quiet ring where the thumb rests, under it, so it covers nothing */
   show(e, f) { e.style.transform = `translate(${f.x}px, ${f.y}px)`; e.classList.add('on'); }
-  hide(e) { e.classList.remove('on', 'up', 'down'); if (e === this.held) { this.fill = 0; this.core.style.transform = 'scale(.42)'; } else this.dot.style.transform = 'none'; }
+  hide(e) { e.classList.remove('on', 'up', 'down', 'mid', 'big', 'now'); if (e === this.held) { this.fill = 0; this.size = 0; this.lit = false; this.core.style.transform = 'scale(.42)'; } else this.dot.style.transform = 'none'; }
   flash(f, b) { const a = [-90, 0, 90, 180][b]; this.held.animate?.([{transform: `translate(${f.x}px, ${f.y}px) rotate(${a}deg) scale(1, 1)`}, {transform: `translate(${f.x}px, ${f.y}px) rotate(${a}deg) scale(1.5, .72)`}, {transform: `translate(${f.x}px, ${f.y}px) rotate(${a}deg) scale(1, 1)`}], {duration: 260, easing: 'ease-out'}); this.held.style.transform = `translate(${f.x}px, ${f.y}px)`; }
 }

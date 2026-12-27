@@ -24,7 +24,7 @@ export const TUNING = {
   roller: {bar: 1.82, high: .6, set: [3, 5]},
   waves:  [{C: 7.2, k0: .82, k1: .055, face: 1.4, wall: 2.6}, {C: 7.9, k0: .84, k1: .055, face: 2.0, wall: 3.6}, {C: 7.6, k0: .83, k1: .055, face: 1.8, wall: 3.2},
            {C: 8.2, k0: .84, k1: .055, face: 2.4, wall: 4.2, hollow: [[7.5, 7], [18.5, 5]]}, {C: 6.8, k0: .82, k1: .055, face: 1.6, wall: 2.9}],
-  surf:   {turn: 3.6, heavy: 1.9, least: .64, drive: 5.5, rush: .11, stall: 6, foam: .7, back: 2.4, up: 4.0, top: 9.8, g: 14, dive: 7, low: .30, flat: -.55},
+  surf:   {climb: 1.12, whip: 1.9, legs: 3.2, turn: 3.6, heavy: 1.9, least: .64, drive: 5.5, rush: .11, stall: 6, foam: .7, back: 2.4, up: 4.0, top: 9.8, g: 14, dive: 7, low: .30, flat: -.55},
   barrel: {deep: 5, opens: 1, closes: 1.5, room: 1.4, soon: 2, rush: 1.35, spit: 2.5, light: -1.3, hand: -2.5, stall: -3.4, lid: .6},
   flow:   {half: 25, hop: .02, rise: .09, crest: .15, style: .05, carve: .01, slide: .03, stumble: 1 / 3, band: [.25, .5, .75], up: 1.2, down: 3},
 };
@@ -161,8 +161,9 @@ export const hollowAt = (w, t) => { const B = TUNING.barrel, c = (w.hollow ?? []
 export function waveStep(s, input, w, dt = STEP) {
   const B = TUNING.barrel, S = TUNING.surf, {lean = 0, sink = false, more = false, less = false} = input, {roof, closing, soon} = hollowAt(w, s.t), reach = Math.max(0, roof - B.room), inside = roof > 0 && s.p < .5; s.t += dt;
   // Space. Down: heavy, down the face for speed. Up again: a glide to the lip and into the air, higher the longer it was down. In the hollow it is a hand in the wall
-  if (sink) { s.held += dt; if (s.held > .05) s.up = 0; } else if (s.held > 0) { if (s.doing !== 'hand') { s.up = 1.6; s.inStep = s.h < S.low; s.load = loaded(s.held); } s.held = 0; } s.up = Math.max(0, s.up - dt);
-  s.doing = s.air > 0 ? 'lip' : sink && inside ? 'hand' : sink ? 'sink' : s.up ? 'rise' : 'trim';
+  // Once let go, the board is on its way: pressing again on the way up does not turn it back, and what is pressed in the air only gets ready for the landing
+  if (s.air > 0) s.held = sink ? Math.min(.3, s.held + dt) : 0; else if (s.up > 0) s.held = 0; else if (sink) s.held += dt; else if (s.held > 0) { if (s.doing !== 'hand') { s.up = 1.6; s.inStep = s.h < S.low; s.load = loaded(s.held); s.pressed = s.held; } s.held = 0; } s.up = Math.max(0, s.up - dt);
+  s.doing = s.air > 0 ? 'lip' : s.up ? 'rise' : sink && inside ? 'hand' : sink ? 'sink' : 'trim';
   const back = less && lean < 0 && !roof && !soon, hollow = (roof > 0 || soon) && !closing && !more, along = s.air > 0 ? .8 * s.v : s.v * Math.cos(s.a), into = s.into > S.foam;
   const deep = soon ? .6 : Math.max(-reach, s.doing === 'hand' ? B.hand : less ? B.stall : B.light);
   let chase = w.C * (clamp(w.k0 + w.k1 * s.p, .5, 1.15) + (more ? S.rush * clamp(s.p - 5, 0, 8) : 0));       // the curl chases harder the further ahead you are, and hardest whoever sprints (W)
@@ -173,13 +174,13 @@ export function waveStep(s, input, w, dt = STEP) {
   const low = soon || (roof > 0 && s.p < 4), lid = low ? B.lid : .97, high = low && s.h > lid;              // near the hollow nobody stays on the upper wall, where it stands upright
   if (lean) { s.line = s.h; s.loose = 0; } else { s.loose = (s.loose ?? 9) + dt; if (s.loose > 1.6 || roof > 0 || soon || s.up || sink) s.line = near(s.line ?? .52, .52, s.loose > 1.6 ? 1.4 : .4, dt); }   // where the hands left it it stays a while
   const out = lean < 0 && !low ? S.flat : .02, top = 1.2 * clamp((lid - s.h) / .22, 0, 1), foot = -1.2 * clamp((s.h - out) / .18, 0, 1), trim = clamp(((s.line ?? .52) + .10 * Math.sin(.8 * s.t) - s.h) * 2, -.5, .5);   // hands off, the board wanders gently up and down
-  const to = input.aim !== undefined && !low ? (input.aim > 0 ? Math.min(input.aim, Math.max(top, input.aim > 1.6 ? input.aim : 0)) : Math.max(input.aim, foot)) : back ? -S.back : high ? trim : s.doing === 'rise' ? Math.min(.95, low ? top : 1) : s.doing === 'sink' ? foot : s.doing !== 'trim' ? trim : lean > 0 ? top : lean < 0 ? foot : trim;
-  const most = S.turn * Math.min(1, s.v / 5) * (high ? 1.6 : to === trim ? .5 : 1) * (Math.abs(s.a) > 1.25 && Math.abs(to) < 1.25 ? 1.6 : 1) * (input.aim !== undefined ? input.quick ?? 1.6 : 1); s.turn = near(s.turn, clamp((to - s.a) * 6, -most, most), .055, dt); s.a += s.turn * dt;
+  const to = input.aim !== undefined && !low ? (input.aim > 0 ? Math.min(input.aim, Math.max(top, input.aim > 1.6 ? input.aim : 0)) : Math.max(input.aim, foot)) : back ? -S.back : high ? trim : s.doing === 'rise' ? low ? Math.min(.95, top) : S.climb : s.doing === 'sink' ? foot : s.doing !== 'trim' ? trim : lean > 0 ? top : lean < 0 ? foot : trim;
+  const most = S.turn * Math.min(1, s.v / 5) * (high ? 1.6 : to === trim ? .5 : 1) * (Math.abs(s.a) > 1.25 && Math.abs(to) < 1.25 ? 1.6 : 1) * (input.aim !== undefined ? input.quick ?? 1.6 : s.up && !low ? S.whip : 1); s.turn = near(s.turn, clamp((to - s.a) * (s.up && !low ? 9 : 6), -most, most), s.up && !low ? .035 : .055, dt); s.a += s.turn * dt;
   const sin = Math.sin(s.a), P = s.p <= 3 ? .80 + .067 * Math.max(-3, s.p) : Math.exp(-(((s.p - 3) / 8) ** 2)), L = s.h < 0 ? .60 + .5 * s.h : .60 + .40 * Math.sin(Math.PI * Math.min(1, 1.05 * s.h));   // out on the flat water nothing pushes
   const brake = (less && !back) || (hollow && s.p > .3 && s.v > .8 * w.C), heavy = s.doing === 'sink' && sin < 0 ? S.heavy : 1.2;
   s.v = Math.max(S.least * w.C, s.v + (-S.dive * sin * (sin > 0 ? .7 : heavy) + .045 * (1.2 * w.C) ** 2 * P * L - .045 * s.v * s.v - .04 * Math.abs(s.turn) * s.v + (more ? S.drive : 0) - (brake ? S.stall : 0) + (closing && s.p < 0 ? B.spit : 0)) * dt);
-  s.h = clamp(s.h + s.v * sin / w.wall * dt, S.flat, 1);
-  if (s.up && s.h > .97) { s.air = 2 * Math.min(S.top, Math.max(S.up, .92 * s.v * sin) * (.80 + .55 * (s.load ?? 0)) * (s.inStep ? Math.sqrt(TUNING.rise.higher) : 1)) / S.g; s.last = {air: s.air, inStep: s.inStep}; s.up = 0; }   // only a rise leaves the lip
+  s.h = clamp(s.h + (s.v * sin + (s.up && !low && sin > 0 ? S.legs * sin : 0)) / w.wall * dt, S.flat, 1);   // on the way up the legs push along: the lip is there half a second after the thumb has let go
+  if (s.up && s.h > .97) { s.air = 2 * Math.min(S.top, Math.max(S.up, .92 * s.v * sin + (s.boost ?? 0)) * (.80 + .55 * (s.load ?? 0)) * (s.inStep ? Math.sqrt(TUNING.rise.higher) : 1)) / S.g; s.last = {air: s.air, inStep: s.inStep}; s.up = 0; s.boost = 0; }   // only a rise leaves the lip
   s.into = s.p < .5 - reach && back && s.a < -1.35 ? s.into + dt : Math.max(0, s.into - 2 * dt); if (s.into > S.foam + .3) s.lost = 'white water';
   s.done = less && !back && !inside && !soon ? s.done + dt : 0; if (s.done > 1.5) s.lost = 'sat down';       // S held: let the wave go and sit on the board
   return !s.lost;
