@@ -4,8 +4,8 @@
 //   const l = new Ledger((sql, ...values) => rows, () => milliseconds)     every method answers with plain objects
 import {LANDMARKS} from '../src/rules/landmarks.js';
 import {nameOf} from './names.js';
-/** ride: its name among the landmarks; least: seconds that nobody can stay below on a whole ride. MOST: points a minute that nobody reaches (the best simulated player: 37,000) */
-export const KINDS = {board: {ride: 'street', least: 240}, wave: {ride: 'sea', least: 120}, bike: {ride: 'park', least: 300}}, MOST = 90000, TOP = 10;
+/** ride: its name among the landmarks; least: seconds that nobody can stay below on a whole ride. MOST: points a minute that nobody reaches (a simulated player who plans every jump without a mistake: 77,000 on the bike, 72,000 on the skateboard; whoever hammers all buttons: 15,000 to 25,000) */
+export const KINDS = {board: {ride: 'street', least: 240}, wave: {ride: 'sea', least: 120}, bike: {ride: 'park', least: 300}}, MOST = 130000, TOP = 10;
 /** whoever opens the page with the numbers first chooses its password. That is possible for two weeks; a higher ROUND forgets the password and begins anew */
 const ROUND = 1, OPEN_UNTIL = Date.parse('2027-01-10T08:00:00Z'), STAY = 90 * 864e5;
 const TABLES = [

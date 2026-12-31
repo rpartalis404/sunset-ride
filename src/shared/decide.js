@@ -14,7 +14,7 @@ const fails = (() => { let f = null; try { f = JSON.parse(keep(FAILS) || 'null')
 let chain = ['light', 'light gl'];
 /** this version does not work here: the next start takes the next one. Says whether there is another one */
 export const failed = how => { fails[how] = 1; put(FAILS, JSON.stringify(fails)); return chain.some(h => !fails[h]); };
-if (BEFORE?.build === BUILD && !/^(open|left|no chip)$/.test(BEFORE.step ?? 'open')) failed(BEFORE.how);   // the last start ended in the middle of it, and nobody could write down why: most likely the memory ran out
+if (BEFORE?.build === BUILD && !BEFORE.line && !/^(open|left|no chip)$/.test(BEFORE.step ?? 'open')) failed(BEFORE.how);   // the last start ended in the middle of it, and nobody could write down why: most likely the memory ran out. (line: files were still on their way then. That says nothing about the device)
 /** the light version did not get through either: now it begins only when somebody presses Ride */
 export const CAREFUL = !!(fails.light || fails['light gl']);
 /** adapter: what WebGPU answered, or null. Returns {gl: draw with WebGL 2, light: the light version, why} */

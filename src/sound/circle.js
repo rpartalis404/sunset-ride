@@ -1,6 +1,7 @@
 // THE DRUM CIRCLE on Hippie Hill: people on the grass who play along with the tune of the ride. Every stroke is a real one: single beats of the conga and the floor tom, taken out of the drum track of the band's own "Halos on the Avenues" (public/band/street2/C.opus), where they stand alone.
 //   const circle = new Circle(desk, world, base)      circle.fetch(ctx) once, long before      circle.update(w, s, band) every picture, s = meters of the ride beyond the lake
 // spots 'drum circle' {x, y, z, on} (src/east/people.js) says where they sit, and gets heard: the beats of the tune, and rate: beats a second, so that hands can move with what one hears (heard is null when they do not play)
+import {again, stop} from '../shared/again.js';
 const {floor, round, random, min, max, cos, PI} = Math, bell = () => (random() + random() + random() - 1.5) / .75;
 // seconds in the file: the open tone of the conga, the soft one near its edge, the floor tom
 const FILE = 'street2/C.opus', BEATS = {conga: [3.376, 4.588, 5.800, 7.011, 8.210], palm: [2.948, 3.978, 5.358, 6.395, 7.769, 8.807], tom: [12.593, 13.797]}, LONG = .29;
@@ -11,7 +12,7 @@ export class Circle {
   constructor(desk, world, base) { this.desk = desk; this.world = world; this.base = base; this.asked = false; this.ready = false; this.done = 0; this.own = {x: 0, y: 0, z: 0, on: true, heard: null, rate: 0}; this.p = {}; this.placed = false; }
   /** the strokes are cut out once; the long file is not kept */
   async fetch(ctx) {
-    if (this.asked) return; this.asked = true; try { const r = await fetch(this.base + FILE); if (!r.ok) throw Error(FILE + ' ' + r.status); const all = await ctx.decodeAudioData(await r.arrayBuffer()), R = all.sampleRate, L = all.getChannelData(0), M = all.numberOfChannels > 1 ? all.getChannelData(1) : L, n = round(LONG * R);
+    if (this.asked) return; this.asked = true; try { const file = await again(async () => { const r = await fetch(this.base + FILE); if (!r.ok) throw stop(Error(FILE + ' ' + r.status)); return r.arrayBuffer(); }, true), all = await ctx.decodeAudioData(file), R = all.sampleRate, L = all.getChannelData(0), M = all.numberOfChannels > 1 ? all.getChannelData(1) : L, n = round(LONG * R);
       for (const name in BEATS) this.desk.store.set(name, BEATS[name].map(at => { const b = ctx.createBuffer(1, n, R), x = b.getChannelData(0), i0 = round((at - .003) * R); let top = 1e-6; for (let i = 0; i < n; i++) { x[i] = L[i0 + i] + M[i0 + i]; top = max(top, x[i] < 0 ? -x[i] : x[i]); } for (let i = 0; i < n; i++) x[i] *= min(1, i / (.002 * R)) * (i < .5 * n ? 1 : .5 + .5 * cos(PI * (i / n - .5) * 2)) / top; return b; })); this.ready = true;
     } catch (e) { console.warn('no drum circle:', e.message ?? e); } }
   update(w, s, band) {

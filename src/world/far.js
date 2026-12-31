@@ -9,10 +9,11 @@ import {westOf, northOf} from '../shared/frame.js';
 import {LIGHT, has} from '../shared/device.js';
 import {offRide} from './region.js';
 import {coarser} from './coarse.js';
+import {bring} from '../shared/pack.js';
 import {scene, airU, woodAir, sunU, sunC, dayC, nightU, skyCol, skyNow, fogU, fogSee, fogP, fogMix, fogLight, toView, glintC, blaze, caught, LOOM, loomU, loomK, loomY, level, lifted} from '../shared/sky.js';
 const MAP = [-2456, -2888, 1648 * 4, 1456 * 4];
 export const mapUV = p => vec2(p.x.sub(MAP[0]).div(MAP[2]), p.z.sub(MAP[1]).div(MAP[3]));
-export let landT = null; const landReady = new Promise((ok, no) => { landT = new THREE.TextureLoader().load('./bake/land.jpg', ok, undefined, no); Object.assign(landT, {colorSpace: THREE.SRGBColorSpace, flipY: false, anisotropy: 8, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter}); });
+export const landT = Object.assign(new THREE.Texture(), {colorSpace: THREE.SRGBColorSpace, flipY: false, anisotropy: 8, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter}); const landReady = bring('./bake/land.jpg').then(file => new Promise((ok, no) => { const url = URL.createObjectURL(new Blob([file], {type: 'image/jpeg'})); new THREE.ImageLoader().load(url, image => { URL.revokeObjectURL(url); landT.image = image; landT.needsUpdate = true; ok(); }, undefined, no); }));
 
 /** the painted map for the ground of the park and the land around it: c its color, bare 0 to 1 where the aerial photo shows a dry meadow (pale, not green): the bison's, the dogs', the archers'. There it is straw. The same rule for the plants: src/park/meadows.js */
 export const parkMap = p => { const c = texture(landT, mapUV(p)).rgb, bare = smoothstep(.50, .68, c.b.div(max(c.r, .01))).mul(smoothstep(.17, .25, c.r)).mul(smoothstep(6, 18, p.z.add(1360).add(p.x.add(1680).mul(.0578)))).mul(smoothstep(6, 18, p.z.add(530).add(p.x.add(1640).mul(.064)).negate())).mul(smoothstep(-1598, -1586, p.x)); return {map: c, bare, c: mix(c, c.mul(vec3(1.05, .86, .50)), bare)}; };

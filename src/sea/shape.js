@@ -16,14 +16,14 @@ export const toWave = (wx, wz) => { const a = wx - base[0], b = wz - base[1]; re
 /** the waterline as this frame sees it: a cubic in s, fitted once to the real one. out = meters from it, straight out to sea */
 export const line = [0, 0, 0, 0], ACROSS = cos((HEAD - 174.8) * R), CALM = [98, 150];   // toward the beach the wave sinks into the near sea (src/shore/surf.js), which takes over at INNER meters
 export const lineOf = s => line[0] + s * (line[1] + s * (line[2] + s * line[3])), out = (x, s) => (lineOf(s) - now.ox - x) * ACROSS;
-/* ---- key shapes, old foam to open shoulder: [wave heights ahead of the break, then x,y of 16 points in hundredths of a wave height] ---- */
+/* ---- key shapes, old foam to open shoulder: [wave heights ahead of the break, then x,y of 16 points in hundredths of a wave height]. Right behind the crash the white water stands as high as the wave and sinks to half of it only further back, as in the films ---- */
 export const KEYS = [
  [-70, 370,0, 320,0, 295,0, 278,1, 267,1, 258,2, 251,2, 244,3, 237,3, 230,4, 210,6, 170,8, 70,9, -70,7, -190,4, -320,1],
- [-30, 360,0, 310,0, 285,1, 268,2, 257,3, 249,5, 243,6, 238,8, 234,9, 230,11, 210,18, 170,23, 70,26, -70,20, -190,10, -320,3],
- [-14, 350,0, 295,0, 268,1, 251,2, 241,5, 234,8, 230,11, 227,14, 224,17, 221,20, 205,33, 168,42, 70,47, -70,37, -190,18, -320,5],
- [-7.6, 340,0, 275,0, 245,1, 228,3, 218,6, 212,10, 209,14, 207,18, 205,22, 203,26, 192,42, 162,55, 70,65, -70,52, -190,26, -320,8],
- [-5.8, 330,0, 250,-1, 190,-2, 135,3, 102,17, 102,36, 118,48, 140,46, 162,27, 178,-3, 193,26, 166,62, 66,84, -80,64, -195,32, -320,9],
- [-4.2, 320,-1, 220,-3, 100,-5, 24,7, -7,34, -5,64, 17,84, 62,84, 110,50, 140,-6, 160,36, 128,80, 34,106, -100,73, -200,36, -320,10],
+ [-30, 360,0, 310,0, 285,1, 268,2, 257,4, 250,7, 245,10, 240,13, 236,16, 231,19, 211,30, 170,37, 70,40, -70,30, -190,15, -320,4],
+ [-14, 350,0, 295,0, 268,1, 254,3, 246,8, 241,14, 238,20, 235,27, 231,33, 226,39, 208,54, 168,66, 70,72, -72,53, -192,24, -320,6],
+ [-7.6, 340,0, 275,0, 246,1, 231,4, 224,9, 220,17, 218,25, 215,34, 211,43, 206,52, 192,72, 158,88, 66,98, -74,71, -194,33, -320,9],
+ [-5.8, 330,0, 250,-1, 190,-2, 135,3, 102,17, 102,36, 118,48, 140,46, 162,27, 178,-3, 204,40, 176,82, 66,104, -82,74, -196,35, -320,10],
+ [-4.2, 320,-1, 220,-3, 100,-5, 24,7, -7,34, -5,64, 17,84, 62,84, 110,50, 140,-6, 165,40, 134,87, 34,110, -100,74, -200,36, -320,10],
  [-2.6, 310,-2, 195,-5, 85,-5, 15,9, -15,37, -13,69, 11,92, 58,92, 104,56, 130,-5, 144,40, 108,88, 18,115, -110,74, -200,36, -320,10],
  [-1.8, 310,-3, 188,-6, 82,-5, 15,9, -14,36, -13,67, 9,91, 48,96, 86,73, 112,35, 118,63, 84,102, -2,113, -120,71, -200,36, -320,10],
  [-1, 310,-3, 185,-6, 82,-5, 17,10, -11,36, -12,65, 5,88, 34,98, 63,90, 86,69, 87,88, 52,112, -25,107, -125,68, -200,36, -320,10],
@@ -124,7 +124,7 @@ export function behind(x, s, t = now.t) {
 export function uAt(p, h, wall) {
   const H = now.high, row = rowOf(squeeze(p / H)), skin = [[LIP, 0]]; let way = 0, upright = 0, last = cell(row, LIP);
   for (let u = LIP - .005; u > 0; u -= .005) { const c = cell(row, u); way += hypot(c[0] - last[0], c[1] - last[1]) * H; if (c[0] < last[0]) upright = way; skin.push([u, way]); last = c; }
-  const want = (1 - h) * (wall - ease(0, 4, p) * upright) + upright;   // nobody rides on the overhang: the top of the face is where the wall stands upright, or the rider hangs from the roof
+  const want = (1 - h) * (wall - ease(-2, 1.3, p) * upright) * (1 - .10 * ease(-2, 1.3, p)) + upright;   // nobody rides on the overhang: the top of the face is where the wall stands upright, or the rider hangs from the roof. In front of the break the same way of the thumb spans only what is left below that: hands off, he rides a third of the way up, as surfers in the pocket do
   let i = 1; while (i < skin.length - 1 && skin[i][1] < want) i++;
   const [u0, d0] = skin[i - 1], [u1, d1] = skin[i]; return u0 + (u1 - u0) * clampJ((want - d0) / (d1 - d0), 0, 1);
 }

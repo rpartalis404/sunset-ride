@@ -5,9 +5,9 @@ import {TUNING} from './feel.js';
 import * as sea from '../sea/shape.js';
 export const OUT = 150, LAST = 116, LENGTH = 220, FIRST = 6;    // meters from the waterline while riding, where the last wave has brought you, meters of break to every wave, how far ahead of the curl a wave begins
 /** how tall each wave is drawn, trough to crest: a little more than the face the rules ride on, as a low camera sees it */
-export const TALL = [1.65, 2.4, 2.15, 2.95, 1.95], PIPE = [.36, .48, .42, .52, .36];   // PIPE: how deep a barrel each one has behind you anyway (1 = 5.6 wave heights)
-/** how far south of its true place the sun stands during each wave, in degrees, so that it shines into it. The hollow one looks straight down the line */
-export const TURN = [14, 14, 16, 75, 14];
+export const TALL = [1.65, 2.4, 2.15, 2.95, 1.95], PIPE = [.52, .64, .58, .68, .54];   // PIPE: how deep a barrel each one has behind you anyway (1 = 5.6 wave heights). A lip two meters up needs more than half a second to come down, and the break runs seven meters a second: so it lands four to five meters behind the place where it began to throw
+/** how far south of its true place the sun stands during each wave, in degrees (minus: north): right behind the lip, as the camera in front of the wave sees it, so that falling water and spray glow. The hollow one looks straight down the line */
+export const TURN = [-16, -14, -18, 75, -16];
 export const START = 1436, HOME = 212;                          // meters north of Kirkham: the sand in front of the Dutch Windmill, the beach below the log
 // what lies ashore, by meters north of Kirkham: said once as it comes by
 export const SHORE = [[1436, 'Ocean Beach, the Dutch Windmill'], [1180, 'the Beach Chalet'], [900, 'the dark end of the park'], [690, 'the Murphy Windmill'], [610, 'Lincoln Way'], [400, 'Irving Street'], [230, 'Judah Street']];

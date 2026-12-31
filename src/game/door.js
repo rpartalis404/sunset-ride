@@ -13,6 +13,7 @@ import {Scores} from './scores.js';
 import {About} from './about.js';
 import {memory, remember, EVENINGS} from './memory.js';
 import {Mute} from './mute.js';
+import './press.js';
 import {CAREFUL, SAFARI} from '../shared/decide.js';
 export const ORDER = ['street', 'sea', 'park'], NEXT = 'sunset.go', KINDS = ['board', 'wave', 'bike'];
 /** the light version goes on through a new page: what it is to begin with. {ride, at: landmark or undefined, auto: without the menu} */

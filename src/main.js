@@ -101,6 +101,7 @@ import {Tuning} from './game/tuning.js';
 import {back, onSign} from './game/facts.js';
 import {makeFront} from './park/front.js';
 
+globalThis.__net?.(-1);   // the game itself has come (entry.js waits for it)
 // with ?manual (tests) the title stays away unless ?title asks for it; ?place=park goes straight to a ride
 // TITLE: the start screen with its living picture, all rides behind it. SOLO: the light version for phones and older computers: one page, one ride (shared/device.js); the way on leads through the door again (away)
 const TESTS = Q.has('manual'), TITLE = !LIGHT && (Q.has('title') || !TESTS && !Q.has('place')), SOLO = LIGHT && !TESTS, REAL = TITLE || SOLO, HAS = {street: has('street'), sea: has('sea'), park: has('park')}, DOOR = globalThis.__door ?? null, screen = DOOR?.screen ?? new Screen();   // DOOR: the menu stands there already (game/door.js); its parts are taken over at the very end
@@ -108,7 +109,9 @@ const clock = {}, mark = n => { clock[n] = Math.round(performance.now()); global
 if (!REAL) { document.body.classList.remove('starting'); screen.name(false); screen.open(); }
 // a phone cannot hold the workshop of the street and everything else at the same time: there the street is put together first, and the rest when its worker is gone
 if (SOLO && (SAFARI || TOUCH)) await streetJob.there;
-const [SEEN, T, L, FAR, HILL, PARK, WOOD, SHORE, UPPER, ROADS, EAST] = await Promise.all([load('./bake/seen.bin').catch(() => null), ...['street', 'lines', 'far', 'hill', 'park', 'woods', 'shore', 'upper', 'roads', 'east'].map(f => load(`./bake/${f}.bin`)), ...[600, 700, 800].map(w => document.fonts.load(w + ' 40px Overpass').catch(() => {}))]); mark('loaded');
+const [SEEN, T, L, FAR, HILL, PARK, WOOD, SHORE, UPPER, ROADS, EAST] = await Promise.all([load('./bake/seen.bin').catch(() => null), ...['street', 'lines', 'far', 'hill', 'park', 'woods', 'shore', 'upper', 'roads', 'east'].map(f => load(`./bake/${f}.bin`)), ...[600, 700, 800].map(w => document.fonts.load(w + ' 40px Overpass').catch(() => {}))]);
+for (const w of [600, 700, 800]) if (!document.fonts.check(w + ' 40px Overpass')) await new FontFace('Overpass', `url(./fonts/overpass-${w}.woff2)`, {weight: w}).load().then(f => document.fonts.add(f)).catch(() => {});   // the letters of the street signs did not come, and now the line is back: once more
+mark('loaded');
 await openPicture(); mark('gpu'); await breath();
 const shore = makeShore(SHORE), land = makeStreet(T, shore), lots = readLots(T, land), skate = skateCourse(L, land, lots, HILL, UPPER), park = parkCourse(L), glade = parkRegion(PARK, park, shore), east = eastCourse(EAST), meadow = eastRegion(EAST, east);   // east: the ride beyond the lake, to the stadium
  mark('courses'); await breath();
@@ -309,7 +312,7 @@ const count = v => v.toLocaleString('en-US'), points = dt => {   // quiet in the
 /** what the last chain has brought, for a moment beside its name */
 const wonNow = () => { const P = book.now, q = P?.last; return memory.set.score && q && !P.shown && P.t - q.at < 1.4 && q.won >= 50 ? '+' + count(q.won) : ''; };
 const words = (dt, S, waits) => {
-  screen.update(dt); if (trip.film) { screen.tricks(''); screen.tip(null); return; } if (waits) { const o = title.beside; start.photo(o?.found ? finds.get(o.found) ?? '' : ''); screen.name(start.on); return; } if (TESTS && !TITLE && !Q.has('words')) return; points(dt); screen.tricks(memory.set.names && !ending.on && !pics.slow && !title.on ? names.update(dt, news, now.ride) : '', wonNow());
+  screen.update(dt); if (trip.film) { screen.tricks(''); screen.tip(null); return; } if (waits) { const o = title.beside; start.photo(o?.found ? finds.get(o.found) ?? '' : ''); screen.name(start.on); return; } if (TESTS && !TITLE && !Q.has('words')) return; points(dt); screen.tricks(memory.set.names && !ending.on && !pics.slow && !title.on ? (names.update(dt, news, now.ride), names.text) : '', wonNow(), memory.set.names && !ending.on && !pics.slow && !title.on ? names.now : '');
   if (ending.on) { screen.quiet(); const g = ending.gaze; if (g.used && !memory.learned.look) { memory.learned.look = 1; remember(); } const say = rest.on && !pics.laid && hints.on && !memory.learned.look && rest.age > 1.2 && (lookT += dt) < 14; screen.under(!rest.on ? '' : pics.laid ? hand.now === 'touch' ? '{left right} Swipe {sink} Tap to keep one' : '{left right} Look {sink} Keep one' : say ? hand.now === 'pad' ? 'Right stick: look around' : mouse ? 'Hold the mouse button and drag to look around' : 'Drag to look around' : ''); return; } lookT = 0; hints.fog = state.fogGoal > 0; screen.tip(pics.slow || title.on && title.going < (title.long ?? 9) - 1.1 || now === places.sea && now.ride.airT > .12 && now.ride.air && hand.now === 'touch' ? null : hints.update(dt, now, keys.input(false), news));
   if (!title.on) { const l = now.names, s = now.ride.s; if (l) { let n = null; for (const q of l) if (q.at_m <= s + .5) n = q.name; if (n && title.since > 3.2) screen.place(n); const v = Math.max(3, now.ride.v), c = now.course.cross?.find(c => c.at_m > now.ride.s - 2 && c.at_m < now.ride.s + v * 1.25); if (c) screen.crossing(onSign(c.street)); } }
 };

@@ -98,7 +98,7 @@ export class World {
     else if (part === 'dive') { far = 9 * max(0, r.pt - 1.1); up = 1 - ss(1.3, 3, r.pt); dx = r.pt < 1 ? -4 : 9; }
     else if (part === 'quiet') { far = 5 * max(0, r.pt - .8); up = 1 - ss(1, 4.5, r.pt); dx = 6; }                                         // fallen: it rolls away over the head
     else if (part === 'in') { far = 2 + 1.1 * r.pt; up = 1 - ss(2, 15, r.pt); ds = -4; dx = -far; }                                          // it runs in behind the board and dies away
-    this.wave += (up - this.wave) * (1 - Math.exp(-dt / (up > this.wave ? 1 : .45))); const x = max(0, far - 1), close = .70 / (1 + x / 2) + .30 / (1 + x / 60), h = sqrt(dx * dx + ds * ds) + .5, a = X3[0] * dx + S3[0] * ds, c = X3[1] * dx + S3[1] * ds, side = clamp((a * this.rx + c * this.rz) / h, -1, 1) * .8, back = max(0, -(a * this.fx + c * this.fz) / h);
+    this.wave += (up - this.wave) * (1 - Math.exp(-dt / (up > this.wave ? 1 : .45))); const x = max(0, far - .2), close = .80 / (1 + x / 1.5) + .28 / (1 + x / 60), h = sqrt(dx * dx + ds * ds) + .5, a = X3[0] * dx + S3[0] * ds, c = X3[1] * dx + S3[1] * ds, side = clamp((a * this.rx + c * this.rz) / h, -1, 1) * .8, back = max(0, -(a * this.fx + c * this.fz) / h);
     const g = .38 * sqrt((r.high ?? 2) / 2.2) * close * this.wave * (1 + .4 * fog * ss(8, 40, far)), dull = clamp(8200 / (1 + far / 5) ** .8, 600, 6500) * (1 - .35 * fog) * (1 - .25 * back); B.crush.to(g, .92 + .10 * close); B.crush.dull.to(dull); B.crush.side.to(side); B.fizz.to(g * .36 * ss(.25, .9, close)); B.fizz.dull.to(min(12000, dull * 1.7)); B.fizz.side.to(side);
   }
 

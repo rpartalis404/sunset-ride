@@ -8,7 +8,7 @@ Skate from Sutro Tower down to the ocean, surf Ocean Beach, ride the mountain bi
 
 | | | |
 |---|---|---|
-| ![Down Kirkham Street](docs/kirkham.jpg) | ![Judah Street](docs/judah.jpg) | ![Inside the wave](docs/wave.jpg) |
+| ![Down Kirkham Street](docs/kirkham.jpg) | ![Judah Street](docs/judah.jpg) | ![The wave breaks](docs/wave.jpg) |
 | ![The long woods of Golden Gate Park](docs/woods.jpg) | ![The museum plaza](docs/plaza.jpg) | ![The concert at Kezar](docs/concert.jpg) |
 
 ## Play
@@ -21,7 +21,7 @@ Pick skate, surf or bike, the rider and the sky, then press Space. Press Space a
 | ↑ or W | push off, pedal or paddle: faster |
 | Space or ↓ | hold to sink, let go to jump. Longer hold, higher jump |
 | Z X C V (or J K L I) | tricks in the air, other ones with an arrow held. Hold one as you land on an edge: that slide |
-| S | slower |
+| S | slower. Behind the cargo bike: lets go of the strap |
 | Mouse | hold the button and drag to look around, on every ride and on the log. A short click pauses. While it moves, a small button in the lower right corner turns all sound off and on |
 | Enter | take a picture (hold it for slow motion) |
 | F | sunset or fog |
@@ -44,7 +44,9 @@ One thumb is enough: slide to lean, tap to jump. Sideways one sees more. With *A
 
 **Things to slide on:** curbs, handrails, garden walls, benches, planters, logs, fountain rims, the wave's lip, and the roofs of parked cars (hold Space for a second, steer toward the row, let go).
 
-**Points:** the harder the trick, the more. A combo lives in the air and on an edge: two different tricks in one jump count double, a trick onto a rail and another one off it three times. Edges are rails, walls, benches, logs, car roofs, the lip of a wave; the hollow wave carries a combo, too. Plain ground or plain water ends it, and the points are yours. The same trick again is worth less until ten others have passed. The number can be switched off in the settings. The best five of each ride are kept in this browser; at sunsetride.online a finished ride can also go on the list for everyone, with whatever name you type.
+**Tricks take their time.** Each one runs at its own pace and counts when it is done. A big one needs a big jump: hold Space longer, or press only its button, and he winds up for it by himself. How many fit into one jump depends on how high it is and on what goes well together. A flip flows into a grab, a grab into one with the other hand; out of a grab into a flip takes a moment. On the bike: first hands off, then feet off, and one style into the next (tabletop, turndown, look back). Hammering all buttons brings one trick a jump.
+
+**Points:** the harder a trick is and the longer it takes, the more it brings; so does a higher jump, and a grab that is held on. A combo lives in the air and on an edge: two different tricks in one jump count double, a trick onto a rail and another one off it three times. Edges are rails, walls, benches, logs, car roofs, the lip of a wave; the hollow wave carries a combo, too. Plain ground or plain water ends it, and the points are yours. The same trick again is worth less until ten others have passed. The number can be switched off in the settings. The best five of each ride are kept in this browser; at sunsetride.online a finished ride can also go on the list for everyone, with whatever name you type.
 
 **Three settings to try first.** The key left of 1 opens sliders: *Higher jumps*, *Faster*, *Camera further back*. They are remembered.
 
@@ -102,13 +104,13 @@ On a MacBook with an M1 and 16 GB, December 26, 2026, in Chrome. `npm run check`
 
 | What | Result |
 |---|---|
-| Pictures a second | 60, from the first to the last meter: all three rides, in sun and in fog, on an ordinary display (1440 x 813 points) and on the MacBook's Retina display (1440 x 783, drawn 1.25 times as fine). 113 minutes, 405,169 pictures: 99 of 100 came within 18.7 ms, the slowest took 51, none was late twice at one place |
+| Pictures a second | 60, all the way: all three rides, in sun and in fog, on an ordinary display (1440 x 813 points) and on the MacBook's Retina display (1440 x 783, drawn 1.25 times as fine). 113 minutes, 405,169 pictures: 99 of 100 came within 18.7 ms, the slowest took 51, none was late twice at one place |
 | First visit | the menu after 0.3 seconds, everything else loads behind it. Full version: ready after 10 to 15 seconds, on later visits after about 10. Light version: 4 to 5 in Chrome, 6 to 8 in Safari's engine, 14 in a Chrome whose script was slowed down four times to imitate a MacBook of 2015. About 10 MB, the music comes piece by piece |
 | Light version | 75 drawing programs instead of 605; 0.35 to 0.55 million triangles instead of up to 2.6; 60 pictures a second in Safari's engine on this Mac, about 50 in the slowed-down Chrome |
 | Room on a phone | the light version needs 570 to 720 MB while riding in Safari's engine on this Mac, a third less than at first |
 | Built while you ride | nothing: all 605 drawing programs are ready behind the opening |
 | Answer to a key | the body moves 1 or 2 pictures later |
-| Rules of the rides | skate 33 of 33, bike 43, 18 and 16, surf 34, thumbs 66, points 16 |
+| Rules of the rides (December 31) | skate 35 of 35, bike 43, 18 and 16, surf 35, thumbs 66, points 29 |
 | True to the city | 16 of 16: addresses, signs, street names, sun and moon |
 | Small surprises | all of them answer, on five evenings, in sun and fog |
 | People | nobody stands in a wall, a car or somebody else |
@@ -119,11 +121,11 @@ On a MacBook with an M1 and 16 GB, December 26, 2026, in Chrome. `npm run check`
 
 **Cut:** the neighbor who surfs the same wave, the last green edge of the sun, the silver moon path and the lanterns on Friday's dune, surfing south past Judah, small detours in the park.
 
-**Moved a little, so that you see it from the ride:** the fountains of the museum plaza stand 9 m beside their axis, the arch of Kezar 8 m north of its place, the carousel 25 m farther west. Trees beyond the lake stand where they really stand, but their kinds are mixed by groves, and the flower beds are ours.
+**Moved a little, so that you see it from the ride:** the fountains of the museum plaza stand 30 feet beside their axis, the arch of Kezar 26 feet north of its place, the carousel 80 feet farther west. Trees beyond the lake stand where they really stand, but their kinds are mixed by groves, and the flower beds are ours.
 
 **Still weak**
 - **Loading:** the full version needs about ten seconds on every visit before the city lives; the plan was three from the second visit on. The menu is there at once, and one can choose in the meantime.
-- **Houses:** where a window sits exactly is a guess. On Christopher and Crestmont Drive trees hid most fronts, so doors and garages there are guesses too. Paint newer than April 2024 is missing. On Judah the coffee truck at 45th and three sidewalk terraces are missing, corner doors are straight instead of cut across the corner, and Outerlands and Celia's stand about a meter too high.
+- **Houses:** where a window sits exactly is a guess. On Christopher and Crestmont Drive trees hid most fronts, so doors and garages there are guesses too. Paint newer than April 2024 is missing. On Judah the coffee truck at 45th and three sidewalk terraces are missing, corner doors are straight instead of cut across the corner, and Outerlands and Celia's stand about three feet too high.
 - **Riders:** in the deepest right turn the skater's shins lie flat; in a hard sprint the biker's elbow stands a little high; the surfer's knee dips into the wave for a blink; in very quick snaps knee or head jump for one picture. Fingers do not move.
 - **Slides:** over a small car a quarter of a second, on a bench hardly longer. On windshield and hood the board hardly tilts.
 - **Park:** in deep shade one sees the crests of the trail late. Leaves right in front of the camera are large and simple. One cannot look through the panes of the Conservatory. The people beyond the lake are the same every evening, and the far rows of the concert move in small steps.

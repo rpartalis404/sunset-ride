@@ -20,7 +20,7 @@ import {buildSteps} from './steps.js';
 const F32 = a => Float32Array.from(a), cards = V => ({p: F32(V.p), n: F32(V.n), u: F32(V.u), i: Uint32Array.from(V.i)}), moved = o => { const L = []; const walk = v => { if (v && v.buffer) L.push(v.buffer); else if (v && typeof v === 'object') Object.values(v).forEach(walk); }; walk(o); return [...new Set(L)]; }, send = o => postMessage(o, moved(o));
 // light: the light version (shared/kit.js: lite). only: 'sea' or 'park' want nothing but what one sees from the beach, the dune and the first meters of the park: the last blocks before the ocean, no hill, no yards
 const LAST = 1250;
-onmessage = async ({data: {bake, range = [EAST, WEST], only = null, light = false}}) => {
+const build = async ({data: {bake, range = [EAST, WEST], only = null, light = false}}) => {
   const took = [], t0 = performance.now(), step = n => took.push(n + ' ' + Math.round(performance.now() - t0)); lite.on = light; const end = only === 'sea' || only === 'park', none = end ? new Nowhere() : null; if (end) range = [LAST, WEST];
   const [T, L, HILL, SHORE, PARK, UPPER] = await Promise.all(['street', 'lines', 'hill', 'shore', 'park', 'upper'].map(f => load(bake + f + '.bin'))), shore = makeShore(SHORE), land = makeStreet(T, shore), lots = readLots(T, land), course = skateCourse(L, land, lots, HILL, UPPER), names = streetNames(T, UPPER.names); step('files');
   const kits = new Map(), kitAt = (a, d) => { if (end && a < LAST - 20) return none; const k = (d > 104 ? 'J' : 'K') + Math.floor(a / 126); if (!kits.has(k)) kits.set(k, new Kit()); return kits.get(k); };
@@ -35,3 +35,4 @@ onmessage = async ({data: {bake, range = [EAST, WEST], only = null, light = fals
   step('sheets'); const park = parkCourse(L); parkRegion(PARK, park, shore); for (const s of shoreSheets(land, shore, park)) send({what: 'shore', ...s});
   step('shore'); send({what: 'done', took, green, placed: placed.map(p => ({m: p.m, n2: p.n2, w: p.w, gy: p.gy, seed: p.seed, g: p.g, side: p.side, ax: p.ax, street: p.street, shop: p.shop, lo: p.lo, hi: p.hi, roof: p.roof}))});
 };
+onmessage = job => build(job).catch(e => postMessage({what: 'failed', why: String(e?.message ?? e), gone: !!e?.gone}));   // what goes wrong in here nobody would hear of otherwise, and the page would wait

@@ -11,7 +11,8 @@ import {ss} from '../shared/frame.js';
 import {WET} from './water.js';
 import {makeJets} from './jets.js';
 import {LIGHT} from '../shared/device.js';
-export function orderSea() { const w = new Worker(new URL('./worker.js', import.meta.url), {type: 'module'}); return new Promise((ok, no) => { w.onmessage = e => { ok(e.data); w.terminate(); }; w.onerror = no; }); }
+import {again, tell, stop} from '../shared/again.js';
+export function orderSea() { tell(1); return again(() => new Promise((ok, no) => { const w = new Worker(new URL('./worker.js', import.meta.url), {type: 'module'}); w.onmessage = e => { ok(e.data); w.terminate(); }; w.onerror = e => { w.terminate(); const why = new Error('sea worker: ' + (e.message ?? 'its file did not come')); no(e.message ? stop(why) : why); }; })).finally(() => tell(-1)); }
 export async function makeSea(world, job) {
   const {pictures, light} = await job, water = makeWater(new Light(light, THREE.DataUtils.toHalfFloat), pictures, picture), surf = world.beach?.surf, veil = makeVeil(WET), jets = makeJets(water); let on = false, first = true, was = false; cutOut.at = outWorld; cutOut.far = (x, z) => { const [k, s] = shape.toWave(x, z); return shape.out(k, s); }; cutOut.ripple = ripple;
   picture.before.push((c, cam) => { if (!on) return; waterLight(picture.hour); jets.upload(); const had = water.light.ready; water.update(picture.renderer, cam, !first ? undefined : LIGHT && had ? 4 : Infinity); first = LIGHT && had > 0 && first && water.light.ready === had; });   // the table of light for a new hour: at once. In the light version, where that would stop the picture for a tenth of a second, over some twenty pictures

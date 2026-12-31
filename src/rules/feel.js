@@ -18,13 +18,13 @@ export const TUNING = {
   help:   {ahead: 1.5, keyed: 1.1, row: 1.1, room: .75, firm: .5, air: .5, look: [3, .5], sharp: 4, carve: 40, calm: 10.5, steep: 58, lazy: .82, tight: .78, bleed: 2.2, glide: .42, corner: {grip: 3, before: 32, after: 17, slow: 3.2, sees: 120}},
   touch:  {square: 45, hard: 6, keep: .95, least: 4, round: .9},
   air:    {street: {up: 15, down: 19}, trail: {up: 9, down: 11}, softBelow: 1.3, soft: .6, spin: 420, spinRamp: .08},
-  style:  {quick: .25, slow: .45, spare: .06, most: 6},   // what the tricks are: tricks.js. Up to six in one jump, as many as there is air for
+  style:  {slow: .45, spare: .05, waits: .8, most: 12},   // what the tricks are: tricks.js. As many in one jump as there is air for: each takes its own time. spare: so long before the ground everything is done. waits: a button that has waited longer than this for its turn is forgotten
   slide:  {reach: 2.5, angle: 35, side: 3.5, end: 3.0, low: 1.6, bike: 1.9},
   tow:    {pace: 10.8, wide: 3, wider: 1.4, swing: 2.2, calm: .55, sling: 4},
   roller: {bar: 1.82, high: .6, set: [3, 5]},
   waves:  [{C: 7.2, k0: .82, k1: .055, face: 1.4, wall: 2.6}, {C: 7.9, k0: .84, k1: .055, face: 2.0, wall: 3.6}, {C: 7.6, k0: .83, k1: .055, face: 1.8, wall: 3.2},
            {C: 8.2, k0: .84, k1: .055, face: 2.4, wall: 4.2, hollow: [[7.5, 7], [18.5, 5]]}, {C: 6.8, k0: .82, k1: .055, face: 1.6, wall: 2.9}],
-  surf:   {climb: 1.12, whip: 1.9, legs: 3.2, turn: 3.6, heavy: 1.9, least: .64, drive: 5.5, rush: .11, stall: 6, foam: .7, back: 2.4, up: 4.0, top: 9.8, g: 14, dive: 7, low: .30, flat: -.55},
+  surf:   {climb: 1.12, whip: 1.9, legs: 3.2, turn: 3.6, heavy: 1.9, least: .64, drive: 5.5, rush: .11, stall: 6, foam: .7, back: 2.4, up: 4.0, top: 9.8, g: 14, dive: 7, low: .30, flat: -.55, lands: .56},   // lands: how high on the face a flight comes down: in front of the lip, which has pitched forward meanwhile, not behind it
   barrel: {deep: 5, opens: 1, closes: 1.5, room: 1.4, soon: 2, rush: 1.35, spit: 2.5, light: -1.3, hand: -2.5, stall: -3.4, lid: .6},
   flow:   {half: 25, hop: .02, rise: .09, crest: .15, style: .05, carve: .01, slide: .03, stumble: 1 / 3, band: [.25, .5, .75], up: 1.2, down: 3},
 };
@@ -42,10 +42,8 @@ export function riseSpeed(held, late, lift, legs = TUNING.skate.legs) {
   return {vy: (helped ? Math.hypot(own, lift) : own) * (inStep ? Math.sqrt(R.higher) : 1), inStep};
 }
 export const sinkPull = s => s > .008 ? TUNING.rise.sink * 9.81 * s : 0;                // extra speed per second while you are heavy on a down slope
-// Space pressed in the air: a style if there is time for one, otherwise the knees get ready for the landing
-export const styleFits = airLeft => airLeft >= TUNING.style.quick + TUNING.style.spare;
-// A style that begins always ends before the wheels touch. k runs from 0 to 1. held: a grab, kept as long as the key is down and there is air
-export const styleStep = (k, airLeft, held = false, dt = STEP, slow = TUNING.style.slow) => { const S = TUNING.style, last = airLeft - S.spare; return held && last > .12 ? Math.min(.7, k + dt / .18) : Math.min(1, k + dt * Math.max(1 / slow, (1 - k) / Math.max(last, dt))); };
+// A trick runs from 0 to 1 in `slow` seconds, at its own pace. held: a grab, kept (at .7) as long as the key is down and there is air for the way back. Only when the ground comes sooner than it looked at the start is it a little quicker: what begins always ends before the wheels touch
+export const styleStep = (k, airLeft, held = false, dt = STEP, slow = TUNING.style.slow) => { const last = airLeft - TUNING.style.spare; return held && last > .3 * slow ? Math.max(k, Math.min(.7, k + dt / slow)) : Math.min(1, k + dt * Math.max(1 / slow, (1 - k) / Math.max(last, dt))); };
 
 /* ---- speed: every slope has one it settles at ---- */
 // s = sin(slope), plus is down. Smooth the slope over 6 m first.
@@ -119,8 +117,8 @@ export const downhill = (o, slope, dt = STEP) => { o.hill = near(o.hill, slope, 
 
 /* ---- in the air ---- */
 export const fall = (vy, g = TUNING.air.street, dt = STEP) => vy - (vy > 0 ? g.up : g.down) * (Math.abs(vy) < TUNING.air.softBelow ? TUNING.air.soft : 1) * dt;
-// Seconds until the wheels touch. ground(t) = its height where you will be t seconds from now: fly ahead over the real ground, every step
-export function airTime(y, vy, g = TUNING.air.street, ground = () => 0) { let t = 0; const dt = 1 / 60; while (t < 6) { vy = fall(vy, g, dt); y += vy * dt; t += dt; if (y <= ground(t)) break; } return t; }
+// Seconds until the wheels touch. ground(t) = its height where you will be t seconds from now: fly ahead over the real ground, every step. climb: how fast the ground itself rises or falls away under you; whoever still leaves it faster than that touches nothing (on the long stairs the edge of the next step is in the way for a moment, and every jump there began with the look of a landing)
+export function airTime(y, vy, g = TUNING.air.street, ground = () => 0, climb = Infinity) { let t = 0; const dt = 1 / 60; while (t < 6) { vy = fall(vy, g, dt); y += vy * dt; t += dt; if (y <= ground(t) && vy < climb + .5) break; } return t; }
 // Turning, s = {angle, rate} in degrees. A held key turns on only while the next half turn can still be finished. Let go, and past 45 degrees it goes on, before that it comes back. Every landing is straight
 export function spinStep(s, lean, airLeft, dt = STEP) {
   const A = TUNING.air, most = 2 * A.spin / A.spinRamp * dt, next = lean * 180 * Math.floor(lean * s.angle / 180 + 1.05); let to = lean * A.spin;
@@ -172,7 +170,7 @@ export function waveStep(s, input, w, dt = STEP) {
   if (hollow) chase = Math.max(chase, Math.min(B.rush * w.C, along + 1.2 * (s.p - deep)));                   // a hollow section runs faster, and its roof comes over you
   if (!into) chase = Math.min(chase, Math.max(.3 * w.C, along + 3 * (s.p + reach) - (closing && s.p < 0 ? B.deep / B.closes : 0)));   // and the wave waits for you, or blows you out
   s.curl += chase * dt; s.p += (along - chase) * dt; if (!into) s.p = Math.max(s.p, Math.min(-reach - .6, s.p + 4 * dt));   // (at 4 m/s, or whoever turns back out of the white water jumps forward) draw the break at curl: the rider is at curl + p along the crest
-  if (s.air > 0) { if ((s.air -= dt) <= 0) { s.h = .9; s.a = -.5; s.turn = 0; } return true; }
+  if (s.air > 0) { if ((s.air -= dt) <= 0) { s.h = S.lands; s.a = -.5; s.turn = 0; } return true; }
   const low = soon || (roof > 0 && s.p < 4), lid = low ? B.lid : .97, high = low && s.h > lid;              // near the hollow nobody stays on the upper wall, where it stands upright
   if (lean) { s.line = s.h; s.loose = 0; } else { s.loose = (s.loose ?? 9) + dt; if (s.loose > 1.6 || roof > 0 || soon || s.up || sink) s.line = near(s.line ?? .52, .52, s.loose > 1.6 ? 1.4 : .4, dt); }   // where the hands left it it stays a while
   const out = lean < 0 && !low ? S.flat : .02, top = 1.2 * clamp((lid - s.h) / .22, 0, 1), foot = -1.2 * clamp((s.h - out) / .18, 0, 1), trim = clamp(((s.line ?? .52) + .10 * Math.sin(.8 * s.t) - s.h) * 2, -.5, .5);   // hands off, the board wanders gently up and down
@@ -182,7 +180,7 @@ export function waveStep(s, input, w, dt = STEP) {
   const brake = (less && !back) || (hollow && s.p > .3 && s.v > .8 * w.C), heavy = s.doing === 'sink' && sin < 0 ? S.heavy : 1.2;
   s.v = Math.max(S.least * w.C, s.v + (-S.dive * sin * (sin > 0 ? .7 : heavy) + .045 * (1.2 * w.C) ** 2 * P * L - .045 * s.v * s.v - .04 * Math.abs(s.turn) * s.v + (more ? S.drive : 0) - (brake ? S.stall : 0) + (closing && s.p < 0 ? B.spit : 0)) * dt);
   s.h = clamp(s.h + (s.v * sin + (s.up && !low && sin > 0 ? S.legs * sin : 0)) / w.wall * dt, S.flat, 1);   // on the way up the legs push along: the lip is there half a second after the thumb has let go
-  if (s.up && s.h > .97) { s.air = 2 * Math.min(S.top, Math.max(S.up, .92 * s.v * sin + (s.boost ?? 0)) * (.80 + .55 * (s.load ?? 0)) * (s.inStep ? Math.sqrt(TUNING.rise.higher) : 1)) / S.g; s.last = {air: s.air, inStep: s.inStep}; s.up = 0; s.boost = 0; }   // only a rise leaves the lip
+  if (s.up && s.h > .97) { s.air = 2 * Math.min(S.top, Math.max(S.up, .92 * s.v * sin + (s.boost ?? 0)) * (.72 + .76 * (s.load ?? 0)) * (s.inStep ? Math.sqrt(TUNING.rise.higher) : 1)) / S.g; s.last = {air: s.air, inStep: s.inStep}; s.up = 0; s.boost = 0; }   // only a rise leaves the lip
   s.into = s.p < .5 - reach && back && s.a < -1.35 ? s.into + dt : Math.max(0, s.into - 2 * dt); if (s.into > S.foam + .3) s.lost = 'white water';
   s.done = less && !back && !inside && !soon ? s.done + dt : 0; if (s.done > 1.5) s.lost = 'sat down';       // S held: let the wave go and sit on the board
   return !s.lost;

@@ -1,6 +1,7 @@
 // A line to ride, as rows of data: the way (a point per meter), and everything on it that the rules, the band, the camera and the drawing must agree on.
 import {clamp, mix, RAD, TUNING, STEP, rollStep, mayRide, cornerSpeed} from './feel.js';
 import {POSTS, FENCE} from './posts.js';
+import {FRONTS} from './fronts.js';
 import {westOf, northOf, W, rnd, seeded} from '../shared/frame.js';
 import {JUDAH, RK, RJ, RA} from '../world/land.js';
 import {hillRegion} from '../world/region.js';
@@ -72,6 +73,8 @@ export function skateCourse(L, land, lots, H, U = null) {
   // Everything else that stands beside the street, read from the drawn world (posts.js): one steers around it, softly, like around the trees. Where houses and steps come nearer, the edge of the free way comes with them, slowly
   for (const [s, side, long, wide, high] of POSTS) things.push({s, side, long, wide, high, thin: true, kind: 'pole'});
   const fence = [Float32Array.from(reach), Float32Array.from(reach)]; for (const [from, to, w, at] of FENCE) for (let s = from; s <= to; s++) { const F = fence[w > 0 ? 1 : 0]; F[s] = Math.min(F[s], at); } for (const F of fence) { for (let s = n - 2; s >= 0; s--) F[s] = Math.min(F[s], F[s + 1] + .16); for (let s = 1; s < n; s++) F[s] = Math.min(F[s], F[s - 1] + .25); }
+  // how far from the middle walls, steps and hedges really stand (99: nothing as far out as a leaning head comes), and which of them are walls that a hand can glide along. Only the rider's body asks: beside them he rides upright (rider/body.js: beside, palm)
+  const front = FRONTS.map(F => Float32Array.from(half, (h, s) => F.charCodeAt(s) > 45 ? h + (F.charCodeAt(s) % 256 - 45) * .05 : 99)), smooth = FRONTS.map(F => Uint8Array.from(half, (h, s) => +(F.charCodeAt(s) > 255)));
   // Something that stands in the lane by itself, now and then: a double-parked car, or a bin. Each looks for the nearest free place around its spot
   { const r = seeded(11), ok = s => { const i = Math.floor(s), h = half[i]; return i > 60 && i < n - 200 && h > 5 && h < 9.5 && clear(s) && !tows.some(t => s > t[0] - 15 && s < t[1] + 15) && !walls.some(w => s > w.from - 40 && s < w.to + 20) && !lips.some(l => s - l.at > -9 && s - l.at < (l.big ? 2.1 : 1.35) * paceAt(s)); };
     for (let s = 170; s < n - 220; s += 150 + 190 * r()) { let at = null; for (let k = 0; k < 50 && at === null; k++) { const x = s + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 1.5; if (ok(x)) at = x; } const parked = r() < .5, off = r(); if (at === null) continue; const i = Math.floor(at), h = half[i];
@@ -87,5 +90,5 @@ export function skateCourse(L, land, lots, H, U = null) {
   const curbs = []; { const cars = {'-1': [], 1: []}; for (const o of things) if (o.kind === 'car') cars[Math.sign(o.side)].push(o); const wideStreet = c => /19th|Sunset/.test(c.street) ? 17 : 10.5;
     const shut = (s, w) => { if (half[s] <= 5 || half[s + 1] !== half[s] || cross.some(c => Math.abs(c.at_m - s) < wideStreet(c)) || corners.some(c => Math.abs(c.at_m - s) > 0 && Math.abs(c.at_m - s) < 12) || cars[w].some(o => Math.abs(o.s - s) < o.long + .7) || walls.some(q => !q.edge && q.side * w > 0 && s > q.from - 3 && s < q.to + 3)) return true; if (s < 2782) return !!upper && (mouth(s, w, 1) || driveway(s, w, .6)); if (!paved(s) || s > 6118 || w > 0 && s > 5876 && s < 5932) return true; const o = ave[s] ? null : (kir[s] ? 'K' : 'J') + w; if (!o) return false; const a = westOf(way.x[s], way.z[s]); return (land.drives[o] ?? []).some(g => Math.abs(g - a) < 2.5); };
     for (const w of [-1, 1]) for (let s = 60, a = -1; s < n - 130; s++) { const no = shut(s, w); if (!no && a < 0) a = s; if (a >= 0 && (no || s - a >= 34)) { if (s - a >= 5) curbs.push({kind: 'curb', from: a + .3, to: s - .3, side: w * (half[a] + .1), high: .15}); a = -1; } } }
-  const lines = sorted([...walls, ...curbs, ...carLines(things, s => way.at(way.sin, s)), ...rowsOf(EDGES)]); return {id: 'skate', door, way, n, legAt, legs: q.legs, half, reach, fence, room, lane, stairs, cross, corners, stretches: q.stretches, tows, lips, walls, lines, things, pace, base, rise, paved, hill, upper, steps, kind: 'board', end: n - 4};
+  const lines = sorted([...walls, ...curbs, ...carLines(things, s => way.at(way.sin, s)), ...rowsOf(EDGES)]); return {id: 'skate', door, way, n, legAt, legs: q.legs, half, reach, fence, front, smooth, room, lane, stairs, cross, corners, stretches: q.stretches, tows, lips, walls, lines, things, pace, base, rise, paved, hill, upper, steps, kind: 'board', end: n - 4};
 }

@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sunset Ride: skate, surf and bike San Francisco</title>
+<script>
+/* one of the very first files did not come: it is asked for until it is there, and then the page begins anew. All the others have a way of their own (src/shared/again.js) */
+addEventListener('error', e => { const f = e.target, url = f.tagName === 'SCRIPT' ? f.src : f.rel === 'stylesheet' ? f.href : ''; if (window.__first || !/\/assets\//.test(url)) return; window.__first = true; let n = 0; try { n = +sessionStorage.first || 0; sessionStorage.first = n + 1; } catch { /* a private window */ } const ask = () => setTimeout(() => fetch(url, {cache: 'reload'}).then(() => location.reload(), ask), [500, 1500, 4000][n++] ?? 5000); ask(); setTimeout(() => { document.querySelector('.when').textContent = 'The connection dropped. Trying again'; }, 6000); }, true);
+</script>
 <link rel="icon" href="./favicon.ico" sizes="48x48">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
 <meta name="description" content="Skate from Sutro Tower down to the ocean, surf Ocean Beach, ride a mountain bike through Golden Gate Park to a concert. A calm game of the real Outer Sunset in San Francisco, at sunset or in the fog.">
@@ -83,7 +87,7 @@ em.long { font-style: normal; }   /* the part of a line a small phone leaves out
 <div id="line"></div>
 <div id="cross"><span class="sign"></span></div>
 <div id="tip"><p><i class="tick"></i><span></span></p><i class="bar"></i></div>
-<div id="trick"><span></span><b></b></div>
+<div id="trick"><span></span><i></i><b></b></div>
 <div id="stretch"></div>
 <div id="score"><b></b><small></small></div>
 <div id="rest"></div>

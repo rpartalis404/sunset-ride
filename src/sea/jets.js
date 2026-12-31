@@ -3,21 +3,21 @@
 // A slot is one short moment of throwing: where, how fast, how much. The GPU makes its drops from it by formula, so nothing is moved here and nothing is created while riding.
 import * as THREE from 'three/webgpu';
 import {Fn, attribute, float, vec2, vec3, vec4, uv, uniformArray, varyingProperty, instanceIndex, positionGeometry, hash, mix, select, smoothstep, exp, max, min, sin, cos, dot, cross, length, fract} from 'three/tsl';
-import {U, sunAtG} from './water.js';
+import {U, sunAtG, DECK} from './water.js';
 import {now, base, X3, S3, SEA, toWorld} from './shape.js';
 import {clamp01, ss} from '../shared/frame.js';
 import {LIGHT} from '../shared/device.js';
 const {sin: Sin, cos: Cos, abs, hypot, random} = Math, GAP = 1 / 30;
 const KINDS = {   // slots x sprites in each; size in meters young and old; drag and wind like the wave's own spray; row of the sprite picture
-  drops: {slots: 40, per: 56, life: 1.0, size: [.07, .20], drag: 1.15, wind: [-.8, -8.2], row: 3, alpha: .9, soft: .08, cap: .05, thin: true},
-  sheet: {slots: 20, per: 40, life: .75, size: [.16, .62], drag: 2.0, wind: [-1.0, -4.6], row: 3, alpha: .62, soft: .18, cap: .11, thin: true},
-  mist: {slots: 30, per: 44, life: 1.5, size: [.22, 1.5], drag: 1.7, wind: [-1.6, -.5], row: 2, alpha: .20, soft: .6, cap: .20, thin: false}};
+  drops: {slots: 40, per: 56, life: 1.0, size: [.05, .17], drag: 1.15, wind: [-.8, -8.2], row: 3, alpha: .9, soft: .08, cap: .05, thin: true},
+  sheet: {slots: 24, per: 40, life: .8, size: [.15, .66], drag: 2.0, wind: [-1.0, -4.6], row: 3, white: 1, alpha: .74, soft: .18, cap: .11, thin: true},
+  mist: {slots: 30, per: 44, life: 1.4, size: [.22, 1.5], drag: 1.7, wind: [-1.6, -.5], row: 2, white: 1, alpha: .20, soft: .6, cap: .20, thin: false}};
 if (LIGHT) { Object.assign(KINDS.drops, {per: 20, size: [.09, .25]}); Object.assign(KINDS.sheet, {per: 13, size: [.2, .75]}); Object.assign(KINDS.mist, {per: 12, size: [.3, 1.7], alpha: .26}); }   // a third of the drops, a little larger
 export function makeJets(water) {
   const sets = {}; let id = 0;
   if (LIGHT) {   // all three kinds in one mesh and one program. Each set keeps its own part of the common lists
     const names = Object.keys(KINDS), all = names.reduce((s, n) => s + KINDS[n].slots, 0), list = () => uniformArray(Array.from({length: all}, () => new THREE.Vector4(0, -99, 0, -99)), 'vec4'), [P, V, B] = [list(), list(), list()], count = names.reduce((s, n) => s + KINDS[n].slots * KINDS[n].per, 0), who = new Float32Array(count * 2); let from = 0, k = 0;
-    const C = uniformArray(names.flatMap(n => { const o = KINDS[n]; return [[o.life, o.drag, o.alpha, Math.max(o.soft * 1.4, .1) - .2], [...o.wind, ...o.size], [o.row, o.cap, o.thin ? 1 : 0, 0]].map(v => new THREE.Vector4(...v)); }), 'vec4');
+    const C = uniformArray(names.flatMap(n => { const o = KINDS[n]; return [[o.life, o.drag, o.alpha, Math.max(o.soft * 1.4, .1) - .2], [...o.wind, ...o.size], [o.row, o.cap, o.thin ? 1 : 0, o.white ? 1 : 0]].map(v => new THREE.Vector4(...v)); }), 'vec4');
     names.forEach((n, i) => { const o = KINDS[n], part = q => ({array: q.array.slice(from, from + o.slots)}); sets[n] = {o, P: part(P), V: part(V), B: part(B), put: {n: 0, w: Array.from({length: o.slots}, () => ({x: 0, y: -99, z: 0, t: -99, vx: 0, vy: 0, vz: 0, k: 0, bx: 0, by: 0, bz: 0, spread: 1}))}}; for (let s = 0; s < o.slots; s++) for (let j = 0; j < o.per; j++) { who[k++] = from + s; who[k++] = i * 3; } from += o.slots; });
     const quad = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = quad.index; g.setAttribute('position', quad.attributes.position); g.setAttribute('uv', quad.attributes.uv); g.setAttribute('who', new THREE.InstancedBufferAttribute(who, 2)); g.instanceCount = count;
     const mat = new THREE.MeshBasicNodeMaterial({transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false}), v = n => varyingProperty('vec4', 'j' + n + 'All'), vA = v('Age'), vS = v('Sun'), vU = v('Up'), vT = v('Tex');
@@ -26,7 +26,7 @@ export function makeJets(water) {
       const late = r(0).mul(GAP).toVar(), time = U.T.sub(p0.w).sub(late).toVar(), old = time.div(r(1).mul(.55).add(.6).mul(c0.x)).toVar(), k = v0.w, jit = vec3(r(3), r(4), r(5)).sub(.5).mul(2).toVar(), first = v0.xyz.mul(r(6).mul(.75).add(.5)).add(jit.mul(b.w)).add(b.xyz).toVar(), air = vec3(c1.xy, 0), decay = exp(time.mul(c0.y.negate())).toVar();
       const p = p0.xyz.add(b.xyz.mul(late)).add(jit.yzx.mul(.06)).add(air.mul(time)).add(first.sub(air).mul(decay.oneMinus()).div(c0.y)).toVar(), vel = air.add(first.sub(air).mul(decay)).toVar(), alive = select(time.greaterThan(0).and(old.lessThan(1)).and(r(13).lessThan(k)), 1, 0).toVar();
       return water.card({p, vel, old, thin, alive, spin: r(9).mul(6.283).add(old.mul(r(10).sub(.5))).mul(thin.oneMinus()), long: .035, vA, vS, vU, vT}, far => {
-        const close = smoothstep(.35, 1.4, far).toVar(); return {size: min(mix(c1.z, c1.w, old.clamp(0, 1).pow(.7)).mul(r(7).mul(.9).add(.55)), far.mul(c2.y)).mul(alive).mul(close.mul(.5).add(.5)), alpha: smoothstep(0, .08, old).mul(smoothstep(1, .45, old)).mul(c0.z).mul(r(8).mul(.5).add(.5)).mul(close).mul(min(1, k.mul(.6).add(.5))), lit: float(.12), soft: c0.w, tex: vec2(r(11).mul(4).floor(), c2.x)}; });
+        const close = smoothstep(.35, 1.4, far).toVar(); return {size: min(mix(c1.z, c1.w, old.clamp(0, 1).pow(.7)).mul(r(7).mul(.9).add(.55)), far.mul(c2.y)).mul(alive).mul(close.mul(.5).add(.5)), alpha: smoothstep(0, .08, old).mul(smoothstep(1, .45, old)).mul(c0.z).mul(r(8).mul(.5).add(.5)).mul(close).mul(min(1, k.mul(.6).add(.5))), lit: float(.12), soft: c0.w, white: c2.w, tex: vec2(r(11).mul(4).floor(), c2.x)}; });
     })();
     water.paintAll(mat, {vA, vS, vU, vT}); const m = new THREE.Mesh(g, mat); m.name = 'jets'; m.renderOrder = 9; m.frustumCulled = false; m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; m.userData = {noAO: true, always: true}; m.visible = false; water.meshes.push(m); water.meshes[0].parent.add(m);
   } else for (const name in KINDS) {
@@ -43,14 +43,21 @@ export function makeJets(water) {
       vA.assign(vec4(old, sunAtG(p), smoothstep(0, .08, old).mul(smoothstep(1, .45, old)).mul(o.alpha).mul(r(8).mul(.5).add(.5)).mul(close).mul(min(1, k.mul(.6).add(.5))), far)); vS.assign(vec3(dot(water.sun, X), dot(water.sun, Y), dot(water.sun, e))); vU.assign(vec3(X.y, Y.y, e.y)); vT.assign(uv().add(vec2(r(11).mul(4).floor(), o.row)).div(4));
       return p.add(X.mul(positionGeometry.x.mul(sz))).add(Y.mul(positionGeometry.y.mul(sz.add(speed.mul(o.thin ? .035 : 0).mul(alive)))));
     })();
-    water.paint(mat, {vA, vS, vU, vT, thin: o.thin, soft: o.soft, lit: .12}); id++; const m = new THREE.Mesh(g, mat); m.name = 'jets'; m.renderOrder = 8 + id; m.frustumCulled = false; m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; m.userData = {noAO: true, always: true}; m.visible = false; water.meshes.push(m); water.meshes[0].parent.add(m);
+    water.paint(mat, {vA, vS, vU, vT, thin: o.thin, soft: o.soft, lit: .12, white: o.white}); id++; const m = new THREE.Mesh(g, mat); m.name = 'jets'; m.renderOrder = 8 + id; m.frustumCulled = false; m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; m.userData = {noAO: true, always: true}; m.visible = false; water.meshes.push(m); water.meshes[0].parent.add(m);
   }
   /** one moment of throwing, in world meters and meters a second */
   const jet = (name, t, p, v, b, k, spread) => { const s = sets[name].put, w = s.w[s.n = (s.n + 1) % s.w.length]; w.x = p[0]; w.y = p[1]; w.z = p[2]; w.t = t; w.vx = v[0]; w.vy = v[1]; w.vz = v[2]; w.bx = b[0]; w.by = b[1]; w.bz = b[2]; w.k = k; w.spread = spread; };
   let last = -9, was = null, fan = 0, edge = 0, land = 0, spit = 0, burst = 0, wasT = 0, flip = 1; const p = [0, 0, 0], v = [0, 0, 0], b = [0, 0, 0], F = [0, 0, 0], N = [0, 0, 0], R = [0, 0, 0], q = [0, 0];
   const at = (o, f, n, r) => { for (let i = 0; i < 3; i++) o[i] = (i ? i === 1 ? was.y : was.z : was.x) + F[i] * f + N[i] * n + R[i] * r; return o; }, dir = (o, f, n, r) => { for (let i = 0; i < 3; i++) o[i] = F[i] * f + N[i] * n + R[i] * r; return o; };
+  /** where the board cuts the water: the wave draws a lip of white along the rail, a dark strip under it and the wake behind the tail (water.js: cuts) */
+  let when = 0; const deck = (ride, S) => {
+    const dt = Math.min(.1, Math.max(0, now.t - when)), soft = (u, to, half) => { u.value = to + (u.value - to) * 2 ** (-dt / half); }; when = now.t; const on = ride.part === 'wave' && (ride.mode === 'wave' || ride.mode === 'stand') && !ride.air ? 1 : ride.part === 'in' && ride.mode === 'wave' ? .8 : 0; soft(DECK.k, on, on ? .05 : .07); if (!on && DECK.k.value < .01) { DECK.k.value = 0; return; }
+    const w = (v, x, y, z) => v.value.set(x * X3[0] + z * X3[1], y, x * S3[0] + z * S3[1]), c = Cos(S.pitch ?? 0), fx = Sin(S.th) * c, fy = Sin(S.pitch ?? 0), fz = -Cos(S.th) * c, rx = fy * S.uz - fz * S.uy, ry = fz * S.ux - fx * S.uz, rz = fx * S.uy - fy * S.ux, turn = ride.turn || 0;
+    w(DECK.o, S.x - base[0] - X3[0] * now.ox, S.y - SEA, S.z - base[1] - X3[1] * now.ox); w(DECK.f, fx, fy, fz); w(DECK.r, rx, ry, rz); soft(DECK.hard, clamp01((abs(turn) * (ride.v || 0) - 5) / 15), .06); soft(DECK.bend, clamp01(abs(turn) / 4) * Math.sign(turn) * 4 / Math.max(4, ride.v || 0), .08); soft(DECK.side, abs(turn) > .9 ? Math.sign(turn) : -(rx * X3[0] + rz * X3[1]) < 0 ? -1 : 1, .10);
+  };
   /** S: the drawn rider. Every thirtieth of a second one more moment is written down */
   const follow = (ride, S, news) => {
+    if (S.ux !== undefined) deck(ride, S);
     const t = now.t; for (const n of news) { if (n.what === 'style' && n.lip) fan = .34; if (n.what === 'land') land = .12; if (n.what === 'open') spit = .95; if (n.what === 'splash') burst = n.small ? .25 : 1; if (n.what === 'dive') burst = .8; if (n.what === 'stumble') burst = 1.1; if (n.what === 'up') burst = .5; }
     if (was && (t < last || t - last > .5 || hypot(S.x - was.x, S.z - was.z) > 6)) was = null; if (!was) { was = {x: S.x, y: S.y, z: S.z}; last = t; return; } const dt = t - last; if (dt < GAP) return; last = t;
     for (let i = 0; i < 1; i++) { b[0] = (S.x - was.x) / dt; b[1] = (S.y - was.y) / dt; b[2] = (S.z - was.z) / dt; } was.x = S.x; was.y = S.y; was.z = S.z; const c = Cos(S.pitch ?? 0); F[0] = Sin(S.th) * c; F[1] = Sin(S.pitch ?? 0); F[2] = -Cos(S.th) * c; N[0] = S.ux; N[1] = S.uy; N[2] = S.uz; R[0] = F[1] * N[2] - F[2] * N[1]; R[1] = F[2] * N[0] - F[0] * N[2]; R[2] = F[0] * N[1] - F[1] * N[0];
@@ -58,8 +65,9 @@ export function makeJets(water) {
     if (ride.part === 'wave' && (ride.mode === 'wave' || ride.mode === 'stand') || ride.part === 'in' && ride.mode === 'wave') {
       const side = -Math.sign(ride.turn || 1), hard = clamp01((abs(ride.turn) * ride.v - 5) / 15), down = ride.air ? 0 : 1, trim = .10 + .16 * clamp01((ride.v - 4) / 6);
       if (down && !fan) {   // one fan that stands on the rail: moment by moment it is thrown from the tail (steep and back), the middle and the front of the board (flat and ahead), with little scatter of its own. Thrown from one point in all directions it was a ball of fur
-        const k = Math.max(trim, hard), e = edge = (edge + 1) % 3, f = [-.80, -.38, .06][e], back = [-1.5, -.2, .9][e] * (.4 + .6 * hard), up = [3.5, 2.5, 1.5][e], out = [3.0, 4.3, 4.8][e], x = side * .22; jet('drops', t, at(p, f, .02, x), dir(v, back, 1.0 + up * hard, side * (.9 + out * hard)), carry, k, .30 + .50 * hard);
-        if (hard > .15) { jet('sheet', t, at(p, f + .1, .01, x), dir(v, back * .7, .7 + up * .72 * hard, side * (1.0 + out * .72 * hard)), carry, hard, .18 + .32 * hard); if (hard > .3 && !e) jet('mist', t, at(p, -.5, .1, side * .5), dir(v, -.3, .8 + 1.5 * hard, side * (1 + 2.6 * hard)), carry, hard * .40, .8); } }
+        const k = Math.max(trim, hard), e = edge = (edge + 1) % 3, f = [-.80, -.38, .06][e], back = [-1.5, -.2, .9][e] * (.4 + .6 * hard), up = [3.5, 2.5, 1.5][e], out = [3.0, 4.3, 4.8][e], x = side * .22; jet('drops', t, at(p, f, .02, x), dir(v, back, 1.0 + up * hard, side * (.9 + out * hard)), carry, k, .30 + .50 * hard); if (!e) jet('sheet', t, at(p, -.92, .0, side * .06), dir(v, -.9, .8 + 1.2 * hard, side * .5), carry, .35 + .4 * trim, .30);   // the tail pushes a little wall of foam
+        if (hard > .15) { jet('sheet', t, at(p, f + .1, .01, x), dir(v, back * .7, .7 + up * .72 * hard, side * (1.0 + out * .72 * hard)), carry, hard, .18 + .32 * hard); if (hard > .3 && !e) jet('mist', t, at(p, -.5, .1, side * .5), dir(v, -.3, .8 + 1.5 * hard, side * (1 + 2.6 * hard)), carry, hard * .40, .8);
+          const top = ss(.52, .85, ride.h ?? 0) * hard; if (top > .15) { v[0] = -X3[0] * 1.6 - S3[0] * 1.5 * side; v[1] = 2.6 + 3.6 * top; v[2] = -X3[1] * 1.6 - S3[1] * 1.5 * side; jet('sheet', t, at(p, -.6 + e * .35, 0, side * .2), v, carry, top, .7); jet('drops', t, at(p, -.6 + e * .35, 0, side * .2), v, carry, top, 1.1); if (e === 1) jet('mist', t, at(p, -.5, 0, side * .2), v, carry, top * .8, .9); }   /* a turn at the top throws a tall fan over the lip, against the light */ } }
       if (fan > 0) { fan = Math.max(0, fan - dt); const k = .55 + .45 * ss(0, .3, fan); v[0] = -X3[0] * 2.6 + S3[0] * 1.2; v[1] = 3.2 + 2.6 * k; v[2] = -X3[1] * 2.6 + S3[1] * 1.2; for (let i = 0; i < 2; i++) jet('drops', t, at(p, -.5 + i * .5, -.1, side * .15), v, carry, 1, 1.7); jet('sheet', t, at(p, -.3, -.1, 0), v, carry, 1, 1.1); if (flip > 0) jet('mist', t, at(p, -.4, 0, 0), v, carry, .9, 1); }
       if (land > 0) { land = Math.max(0, land - dt); jet('drops', t, at(p, .2, 0, flip * .22), dir(v, .6, 2.2, flip * 2.8), carry, .9, .9); jet('sheet', t, at(p, -.1, 0, flip * .22), dir(v, 0, 1.6, flip * 2.6), carry, .8, .6); }
       if (ride.part === 'in') { jet('drops', t, at(p, -.6, 0, flip * .2), dir(v, 0, 1.2, flip * 1.4), carry, .16, .6);

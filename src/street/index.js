@@ -13,6 +13,7 @@ import {ROWS, streetNames} from './furniture.js';
 import {shopSigns, shortSigns} from '../judah/signs.js';
 import {oceanAfar} from '../judah/index.js';
 import {KEYS} from './seen-keys.js';
+import {again, tell, stop} from '../shared/again.js';
 /** the picture with all street names, STOP and the back of a sign */
 export function namePicture(T, more) {
   const names = streetNames(T, more), rows = names.length + 4, high = rows * ROWS, font = (px, w = 700) => `${w} ${px}px Overpass,"Arial Narrow",Arial,sans-serif`;
@@ -27,8 +28,9 @@ export function namePicture(T, more) {
   return {mat, map: mat.map, row: ROWS, high, kirkham: names.indexOf('KIRKHAM ST'), judah: names.indexOf('JUDAH ST'), names};
 }
 export function orderStreet({range, light = LIGHT, only = ONLY} = {}) {
-  const w = new Worker(new URL('./worker.js', import.meta.url), {type: 'module'}), parts = []; let ready, fail; const all = new Promise((a, b) => { ready = a; fail = b; });
-  w.onmessage = ({data}) => { if (data.what === 'done') { ready(data); w.terminate(); } else parts.push(data); }; w.onerror = e => fail(new Error('street worker: ' + e.message)); w.postMessage({bake: new URL('./bake/', document.baseURI).href, range, light, only});
+  const parts = []; let here = false; tell(1);   // the worker's own file is on its way until it says its first word
+  const all = again(() => new Promise((ready, fail) => { const w = new Worker(new URL('./worker.js', import.meta.url), {type: 'module'}), no = (why, own) => { w.terminate(); const e = Object.assign(new Error('street worker: ' + why), own); fail(own ? stop(e) : e); };
+    w.onmessage = ({data}) => { if (!here) { here = true; tell(-1); } if (data.what === 'done') { ready(data); w.terminate(); } else if (data.what === 'net') tell(...data.net); else if (data.what === 'failed') no(data.why, {gone: data.gone}); else parts.push(data); }; w.onerror = e => no(e.message ?? 'its file did not come', e.message ? {} : null); w.postMessage({bake: new URL('./bake/', document.baseURI).href, range, light, only}); }));
   return {there: all, async done(land, T, course) {
     const end = await all; globalThis.__trace?.('street worker (ms): ' + end.took.join(', ')); const names = namePicture(T, course.upper?.names), out = {placed: end.placed, lamps: [], names}; let road = null;
     for (const p of parts) if (p.what === 'light') {

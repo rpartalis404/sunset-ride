@@ -1,7 +1,7 @@
 // LIGHT IN THE WATER: a table that slides along with the wave, no shadow map. All in wave heights, so it serves waves of every height. Lifted from reference/wave.html, section 4.
 //   const L = lightStatic()                 once, in the worker (about a tenth of a second): the columns of water, and the open sky each point sees
 //   const light = new Light(L)              light.bake([x, y, z] toward the sun in the wave's own frame, ms)   light.sunOn(s, u)
-import {NK, cell, rowOf, run, clampJ, ahead, squeeze} from './shape.js';
+import {NK, cell, rowOf, run, clampJ, ease, ahead, squeeze} from './shape.js';
 export const LU = 112, MURK = 1.92;                              // MURK: how fast green light dies in the water, per wave height
 const NX = 200, warp = a => Math.asinh((a + 1.5) / 2), LO = warp(-70), SC = (NK - 1) / (warp(45) - LO);
 const ROW = Int16Array.from({length: 1800}, (_, i) => Math.round(clampJ(rowOf(i / 20 - 45), 0, NK - 1)));
@@ -44,6 +44,7 @@ export class Light {
     if (!this.rays) { if (name === this.done) return false; this.done = name; this.spot = 0; const low = Math.max(y, .007); this.rays = [[0, .014], [.013, -.007], [-.013, -.007]].map(([a, b]) => [x - z * a, Math.max(low + b, .004), z + x * a]); }   // three rays over the disc: soft shadows
     do { for (const end = this.spot + 16; this.spot < end; this.spot++) { const k = this.spot; let sum = 0; for (const d of this.rays) sum += Math.exp(-MURK * waterAlong(spots[k * 3], spots[k * 3 + 1], spots[k * 3 + 2], d[0], d[1], d[2], .047, 1.055, 58)) / 3; fresh[k] = sum; } } while (this.spot < N && performance.now() < until);
     if (this.spot < N) return false;
+    const line = ease(.6, .9, Math.abs(z)) * .8; if (line) for (let k = 0; k < N; k++) fresh[k] += (1 - fresh[k]) * line;   // the sun straight down the line: the shadow of the shoulder ahead is only a few rows of this table wide, and it stood on the face like a dark box. Out there the light comes from everywhere anyway
     const at = (k, v) => fresh[k] ?? v; for (let k = 0; k < N; k++) { const v = fresh[k]; data[k * 4] = half(v * .4 + (at(k - LU, v) + at(k + LU, v)) * .22 + (at(k - 2 * LU, v) + at(k + 2 * LU, v)) * .08); }   // rows mixed with their neighbors: softer shadow edges
     this.rays = null; this.ready++; return true;
   }
