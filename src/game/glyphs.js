@@ -4,7 +4,7 @@
 // On a phone nobody has keys: hand.now is 'touch', and the same words in braces become small drawings of what the finger does. finger('slide')
 // Whoever steers with the arrows has the left hand free for Z X C V; whoever steers with A and D has the right hand on J K L I. The tips always speak of the keys under the fingers.
 const MAC = typeof navigator === 'undefined' || /Mac/.test(navigator.platform ?? '');
-const SAME = {less: 'S', sink: 'space', picture: MAC ? 'return' : 'Enter', fog: 'F', music: 'M', tricks: 'T', pause: 'esc', look: 'mouse'};
+const SAME = {less: 'S', sink: 'space', picture: MAC ? 'return' : 'Enter', fog: 'F', music: 'M', tricks: 'T', pause: 'esc', look: 'drag', click: 'click'};
 export const SETS = {
   arrows: {left: '←', right: '→', more: '↑', trick0: 'Z', trick1: 'X', trick2: 'C', trick3: 'V', ...SAME},
   letters: {left: 'A', right: 'D', more: 'W', trick0: 'J', trick1: 'K', trick2: 'L', trick3: 'I', ...SAME},
@@ -36,6 +36,7 @@ const P = {
   sunset: '<path d="M2.800 16.600h18.400M6.900 16.600a5.100 5.100 0 0 1 10.200 0M12 5.600v2.500M4.700 8.900l1.700 1.700M19.300 8.900l-1.700 1.700M7.200 20h9.600"/>',
   music: '<path d="M9.200 17.600V5.900l9.600-2v11.600M9.200 17.600a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM18.800 15.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z"/>',
   fog: '<path d="M7.200 12.800a3.700 3.700 0 0 1 .3-7.300 5.100 5.100 0 0 1 9.700 1.500 2.950 2.950 0 0 1 .3 5.800M4.200 16.300h12.200M8.200 19.700h11.600"/>',
+  loud: '<path d="M3.900 9.500v5h3.300l4.700 3.900V5.600L7.200 9.500z"/><path d="M15.200 9.300a3.900 3.900 0 0 1 0 5.400M17.900 6.700a7.600 7.600 0 0 1 0 10.600"/>', silent: '<path d="M3.900 9.500v5h3.300l4.700 3.900V5.600L7.200 9.500z"/><path d="m15.700 9.700 4.700 4.700M20.400 9.700l-4.700 4.700"/>',
   tick: '<path d="M5 12.700 10 17.500 19.200 7"/>', chevron: '<path d="M9.500 5.500 16 12l-6.500 6.500"/>', updown: '<path d="M8 9.500 12 5.500l4 4M8 14.500l4 4 4-4"/>'};
 export const icon = (name, extra = '') => `<svg class="icon ${name}" viewBox="0 0 24 24" aria-hidden="true" ${extra}>${P[name]}</svg>`;
 /** key caps that are already on a page: the names of the keys (or buttons) this visitor uses now. menu: here the cross of a controller moves through the page, so what it does on a ride is not shown */

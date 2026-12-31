@@ -108,6 +108,8 @@ Each of these is one value that depends on the evening, from 1 to 5. It is the c
 | Lanterns | none | one in a window | a few | every other house | everywhere |
 | On the log | you | who you met | who you met | who you met | who you met, and the band |
 
+**Changed on December 30, 2026, after playing it:** the band plays on the dune **every** evening, not only on Friday. At the end of every ride the rider looks back from the log, and there has to be somebody to look at. On the way down one still passes its rehearsal in the garage on 27th Avenue (Monday to Thursday). The rest of the week stays as it is in this table.
+
 ## 8. Pictures
 
 - **Tap C:** a click, a white border flashes, the picture slides into the rider's pocket. You never stop rolling. The game frames it: rider off center, sun or landmark in view, no text.

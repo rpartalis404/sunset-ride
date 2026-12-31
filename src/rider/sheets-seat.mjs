@@ -1,4 +1,4 @@
-// The breaks on the log without a browser: the real pose, the real things, a plain log. Called by  node tools/strips.mjs --seat drink smoke snack
+// The breaks on the log without a browser: the real pose, the real things, a plain log. Called by  node tools/strips.mjs --seat drink snack
 //   [--kit skate|bike|surf] [--view front,right,behind,close,hands] [--from s] [--to s] [--n 12] [--cols 6] [--width 360] [--at t1,t2,...] [--one name] [--black] [--place: the game tells where the wood is]
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -11,7 +11,7 @@ const kit = opt('kit', 'skate'), views = opt('view', 'behind,front').split(','),
 const EYES = {front: [[.35, 1.15, 2.1], [0, .72, -.2], 34], right: [[-2.2, 1.05, .1], [0, .72, -.2], 34], left: [[2.2, 1.05, .1], [0, .72, -.2], 34], behind: [[-1.15, 1.42, -3.9], [-.1, .75, -.2], 26], ending: [[-1.10, 1.45, -3.9], [0, .95, 1.5], 47], close: [[-.62, 1.32, .72], [-.02, 1.08, -.14], 30], face: [[-.16, 1.18, .75], [0, 1.10, -.10], 26], hands: [[-.30, 1.02, 1.0], [-.02, .84, -.05], 30], over: [[-.75, 1.75, -.7], [-.08, .80, .02], 34], side: [[-.95, 1.12, -.10], [-.02, 1.0, -.10], 34]};
 const seatOf = async kind => { const body = kind === 'skate' ? new (await import('./body.js')).Body() : kind === 'bike' ? new (await import('./body-bike.js')).BikeBody() : new (await import('./body-surf.js')).SurfBody(); return as(body); };
 {
-  const body = await seatOf(kit), names = args.length ? args : ['drink', 'smoke', 'snack'], lines = [];
+  const body = await seatOf(kit), names = args.length ? args : ['drink', 'snack'], lines = [];
   for (const name of names) {
     const o = sit(body, {place: !has('noplace'), name: kit === 'bike' ? 'tower' : 'log'}).until(1.2), rows = views.map(() => []); body.treat(name); o.step(); const long = PLAN[name].long, times = at ? at.split(',').map(Number) : Array.from({length: n}, (_, i) => from + (to ? +to - from : long - from) * i / (n - 1)); let g = 0; while (!body.treating && g++ < 200) o.step();
     for (const t of times) {

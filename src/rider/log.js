@@ -8,8 +8,8 @@ const {sin, cos, abs, min, max, PI, sqrt, atan2} = Math, bell = (t, a, b, c, d) 
 
 /** the times that the game keeps: stepping off, then the walk, then turning around and sitting down */
 export const OFF = .9, DOWN = 1.1, FOLLOW = .11, GLIDE = .13, TURN = [-.80, .32], LAG = .24;
-/** The two trunks as they are drawn: so much higher than the game's place is the wood under the rider, under the can, the burrito, the lighter and the tin; and so far ahead of the root the feet stand, clear of the round front. In meters. tools/checks/body.mjs measures them again */
-export const WOOD = {log: {seat: .090, can: .088, food: .082, lighter: .092, tin: .094, feet: [.115, .175]}, tower: {seat: .058, can: .059, food: .047, lighter: .051, tin: .055, feet: [.155, .205]}}, FLAT = {seat: 0, can: 0, food: 0, lighter: 0, tin: 0, feet: [.05, .13]}, woodOf = log => WOOD[log?.name] ?? FLAT;
+/** The two trunks as they are drawn: so much higher than the game's place is the wood under the rider, under the can and the burrito; and so far ahead of the root the feet stand, clear of the round front. In meters. tools/checks/body.mjs measures them again */
+export const WOOD = {log: {seat: .090, can: .088, food: .082, feet: [.115, .175]}, tower: {seat: .058, can: .059, food: .047, feet: [.155, .205]}}, FLAT = {seat: 0, can: 0, food: 0, feet: [.05, .13]}, woodOf = log => WOOD[log?.name] ?? FLAT;
 /** the walk to the log. Everything in here is in the space of the place where the ride stopped (+x left, +z ahead), so feet, board and bike keep their place in the world by themselves */
 export class Ashore extends Gait {
   constructor() { super(); this.on = false; this.glide = new Float64Array(4); this.px = this.pz = this.pvx = this.pvz = this.tx = this.ty = this.tz = this.run = this.down = 0; this.fresh = false; this.S = blank(); this.o = {x: 0, y: 0, z: 0, th: 0, fx: 0, fz: -1}; this.now = this.o; this.sand = (x, z) => 0; this.ground = (x, z) => this.at(x, z, this.now); this.wood = FLAT; this.aside = 0; this.early = .02; this.turn = this.nod = this.lag = this.lagV = 0; this.bus = false; }

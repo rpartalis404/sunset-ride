@@ -116,7 +116,7 @@ const facePaint = (skin, p, her) => {
   c = tint(c, [.70, .55, .50], blob(x.div(.013), y.add(.0772).div(.0028)).mul(.42).mul(front)); c = mix(c, lips.mul(.80), edge(ym.min(upper.sub(ym))).mul(lip)); c = mix(c, lips.mul(mix(1.12, .95, smooth(-.006, 0, ym))), edge(ym.negate().min(ym.sub(lower))).mul(lip));
   return put(c, vec3(.105, .032, .028), float(.0011).mul(m2.mul(.45).oneMinus()).sub(ym.abs()).min(mx.oneMinus().mul(.02)), .92);
 };
-/** one small warm lamp for the rider alone: the inside of the bus, the flame of a lighter. x, y, z in the world and how far it reaches; its color, black = off */
+/** one small warm lamp for the rider alone: the inside of the bus. x, y, z in the world and how far it reaches; its color, black = off */
 export const lampU = TSL.uniform(new THREE.Vector4(0, -1e4, 0, 1)), lampC = TSL.uniform(new THREE.Color(0, 0, 0));
 /** 0 the rider as always, 1 a black shape against the sun: the long flight over the beach */
 export const inkU = TSL.uniform(0);

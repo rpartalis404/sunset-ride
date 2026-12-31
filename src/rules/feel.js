@@ -15,7 +15,7 @@ export const TUNING = {
   skate:  {legs: [3.2, 4.8, 8.4], cruise: 10, down: 6.2, up: 14, gain: .33, fade: .18, more: {cruise: 17.5, down: 8.6, gain: 1.15, bends: 1.22}, floor: 8, cap: 27, turn: 120, grip: 12, turnIn: .10, brake: 5, rattle: 3.5},
   bike:   {legs: [1.8, 2.7, 6.1], cruise: 10.4, down: 5.2, up: 9, gain: .35, fade: .16, more: {cruise: 16.5, down: 6.5, gain: 1.05, bends: 1.16}, floor: 7, cap: 23, turn: 150, grip: 16, turnIn: .07, brake: 4.5, rattle: 1, corner: .62, before: 3, hold: 2.2, reach: 2.3, firm: 3, pump: .9},
   ground: {asphalt: {roll: 1, grip: 1}, dirt: {roll: 1, grip: .9}, gravel: {roll: .96, grip: .75}, chips: {roll: .92, grip: .8}, grass: {roll: .85, grip: .75}, sand: {roll: .75, grip: .6}, steps: {roll: .8, grip: .8}},
-  help:   {ahead: 1.5, keyed: 1.1, row: 1.1, room: .75, firm: .5, air: .5, look: [3, .5], sharp: 4, carve: 40, calm: 10.5, glide: .42, corner: {grip: 3, before: 32, after: 17, slow: 3.2, sees: 120}},
+  help:   {ahead: 1.5, keyed: 1.1, row: 1.1, room: .75, firm: .5, air: .5, look: [3, .5], sharp: 4, carve: 40, calm: 10.5, steep: 58, lazy: .82, tight: .78, bleed: 2.2, glide: .42, corner: {grip: 3, before: 32, after: 17, slow: 3.2, sees: 120}},
   touch:  {square: 45, hard: 6, keep: .95, least: 4, round: .9},
   air:    {street: {up: 15, down: 19}, trail: {up: 9, down: 11}, softBelow: 1.3, soft: .6, spin: 420, spinRamp: .08},
   style:  {quick: .25, slow: .45, spare: .06, most: 6},   // what the tricks are: tricks.js. Up to six in one jump, as many as there is air for
@@ -80,16 +80,18 @@ export function strip(d, off, v, things, half, seconds = TUNING.help.ahead, left
   return lo < hi ? [lo, hi] : [hi, lo];
 }
 // The steepest angle toward an edge from which the rider can still bend back in time with half the grip
-export const steepest = (room, v, k) => Math.acos(clamp(1 - TUNING.help.firm * k.grip * Math.max(0, room) / (v * v), 0, 1));
+export const steepest = (room, v, k, firm = TUNING.help.firm) => Math.acos(clamp(1 - firm * k.grip * Math.max(0, room) / (v * v), 0, 1));
 // How far across the street a held key takes you, in degrees: 36 while you cruise, less and less at speed, so that you cross it just as calmly
-export const carveAt = v => TUNING.help.carve * clamp(TUNING.help.calm / Math.max(v, 1), .55, 1);
+export const carveAt = (v, hill = 0) => mix(TUNING.help.carve * clamp(TUNING.help.calm / Math.max(v, 1), .55, 1), TUNING.help.steep * clamp(15 / Math.max(v, 1), .6, 1), hill);
+/** how much of a hill the street is here, 0..1, for the skateboard. On a hill one swings across the whole lane, deep and low, and every turn takes speed away (bleed); on a gentle stretch it is a long, lazy S that keeps it. So real riders do it: REVIEW.md, 47 */
+export const hilly = s => ease(.045, .115, s);
 // One step of steering, returns the new turn rate. lean = -1, 0, 1. aim = the turn that leads back to the line: `sharp` times the angle to a point look[0] + look[1] * v meters ahead on it.
 // No key: follow aim. A key: a steady carve, carveAt(v) at most. Either way the strip has the last word, softly
-export function steerStep(me, lean, k, {aim = 0, free = [-99, 99], grip = 1, air = false, dt = STEP} = {}) {
-  const H = TUNING.help, most = turnRate(me.v, k, grip) * (air ? H.air : 1), off = me.off / RAD, far = carveAt(me.v);
-  const wish = air ? 0 : lean ? lean * most * (lean * off < 0 ? 1 : 1 - ease(far * .55, far, Math.abs(off))) : aim; let want = wish;
+export function steerStep(me, lean, k, {aim = 0, free = [-99, 99], grip = 1, air = false, hill = -1, dt = STEP} = {}) {
+  const H = TUNING.help, slope = Math.max(0, hill), most = turnRate(me.v, k, grip) * (air ? H.air : 1), off = me.off / RAD, far = carveAt(me.v, slope) * (hill < 0 ? 1 : mix(.95, 1, slope)), hand = hill < 0 ? 1 : mix(H.lazy, 1, slope), firm = mix(H.firm, H.tight, slope);   // hill: -1 where there is no such difference (the trail)
+  const wish = air ? 0 : lean ? lean * most * hand * (lean * off < 0 ? 1 : 1 - ease(far * .55, far, Math.abs(off))) : aim; let want = wish;
   for (const w of [-1, 1]) {
-    const room = w > 0 ? free[1] - me.d : me.d - free[0], over = me.off * w - steepest(room, me.v, k), back = room < 0 ? w * aim : -10 * over;
+    const room = w > 0 ? free[1] - me.d : me.d - free[0], over = me.off * w - steepest(room, me.v, k, firm), back = room < 0 ? w * aim : -10 * over;
     if (room < 0 || over > (air ? 0 : -.1)) want = w * Math.min(w * want, back);
   }
   return near(me.turn, clamp(want, -most, most), k.turnIn, dt);

@@ -10,7 +10,7 @@ import {OUT, LAST, LENGTH, FIRST, START, HOME, TURN} from './sea.js';
 import {TRICKS, pick, pickThumb, trickState, button} from './tricks.js';
 import * as sea from '../sea/shape.js';
 import {W, lerp, ss, D3, N3} from '../shared/frame.js';
-const {now, PERIOD, LINES, X3, S3, uAt, wave, level, behind, breakAt, squeeze, tubeFor, SEA} = sea, C3 = LINES / PERIOD, AFTER = 2, {sin, cos, min, max, abs, hypot, atan2} = Math;
+const {now, PERIOD, LINES, X3, S3, uAt, wave, level, behind, breakAt, squeeze, tubeFor, SEA} = sea, C3 = LINES / PERIOD, AFTER = 2.7, IN = 34, {sin, cos, min, max, abs, hypot, atan2} = Math;
 export const TIMES = {watch: 3.5, rise: 1.3, wade: 1.8, stroke: 2.3, dive: 2.6, paddle: 2.0, stand: .6, over: 1.6, fall: 4.0, look: 10, off: 1.4, walk: 1.5};
 /** the break is drawn a little closer behind you than the rules count: meters ahead of the curl -> meters ahead of the drawn one */
 export const close = p => p < 1 ? p : 1 + (p - 1) * .72;
@@ -121,14 +121,15 @@ export class SurfRide {
     this.trick = null; this.whirl = null; this.style = -1; this.styleName = ''; this.asked = null; this.spin.angle = 0; const me = this, W = me.c.waves[me.n], at = me.spot(); me.go(part); me.rx = at[0]; me.on = 1; me.offT = 0; me.w0 = W; me.w = null; me.hollow = 0; me.roof = 0; me.hand = me.nose = 0; me.under = false; me.swapped = false; me.rode = true; me.rode = true;
     const ridden = me.rs - FIRST; me.next = min(4, Math.floor((ridden + 60) / LENGTH)); if (me.next < me.n) me.next = me.n; }
   spot() { const me = this, H = now.high, t = now.tube; now.high = me.high; now.tube = me.tube; const u = uAt(close(me.p), me.h, me.c.waves[me.n].wall), q = sea.cell(sea.rowOf(squeeze(close(me.p) / me.high)), u); now.high = H; now.tube = t; return [q[0] * me.high + sea.run(u), u]; }
-  /** the last wave: straight to the beach in front of the white water, the sea getting shallow and slow */
-  leaveIn() { const me = this, at = me.spot(); me.rx = at[0]; me.w0 = me.c.waves[4]; me.w = null; me.on = 1; me.mode = 'wave'; me.doing = 'in'; me.rx0 = at[0];
-    if (me.meet) { const left = max(0, sea.out(me.rx, me.rs) + (now.ox - me.ox) * sea.ACROSS - 100) / (C3 * sea.ACROSS), q = [sea.base[0] + X3[0] * (me.ox + me.rx + C3 * left) + S3[0] * me.rs, sea.base[1] + X3[1] * (me.ox + me.rx + C3 * left) + S3[1] * me.rs]; me.meet(q[0], q[1], left); } }
+  /** the last wave: straight toward the beach, the wave breaking behind him. A moment later the picture melts (melts: main.js waits for it), and he is in the white water near the shore: so there is always a wave that carries him */
+  leaveIn() { const me = this, at = me.spot(); me.rx = at[0]; me.w0 = me.c.waves[4]; me.w = null; me.on = 1; me.mode = 'wave'; me.doing = 'in'; me.rx0 = at[0]; me.melts = false; }
+  /** IN meters from the sand, in the middle of the white water. The clock of the near sea is turned so that its best wave is right there (meet) */
+  toShoal() { const me = this, c = me.c, d = HOME + 7, q = W(c.shore.line(d) + IN, d, 0); me.wx = q[0]; me.wz = q[2]; me.free = 1; me.on = 0; me.melts = false; me.meet?.(q[0], q[2], 0, AFTER + .9, 15); me.v = me.shoal?.(me.wx, me.wz)?.v ?? 4.4; me.th = me.seaward + Math.PI; me.keep(me.A); me.keep(me.B); me.tell('near'); }
   takeIn(key) {
-    const me = this, c = me.c; if (!me.free) { me.v = near(me.v, C3, .6); me.on = 1 - ss(0, 1.6, me.pt); me.curl += me.w0.C * STEP * .8; me.high = max(.7, me.high - .10 * STEP); me.vf = near(me.vf, C3, .6); me.ox += me.vf * STEP; me.rx = near(me.rx, 5.2, .6); me.turnTo(me.seaward + Math.PI); me.rs += STEP * 1.2 * 2 ** (-me.pt / .8);
-      if (sea.out(me.rx, me.rs) + (now.ox - me.ox) * sea.ACROSS < 100) { const q = [sea.base[0] + X3[0] * (me.ox + me.rx) + S3[0] * me.rs, sea.base[1] + X3[1] * (me.ox + me.rx) + S3[1] * me.rs]; me.wx = q[0]; me.wz = q[1]; me.free = 1; me.on = 0; me.tell('near'); } return; }
+    const me = this, c = me.c; if (!me.free) { me.v = near(me.v, C3, .6); me.on = 1 - ss(.4, 2.2, me.pt); me.curl += me.w0.C * STEP * .8; me.high = max(.7, me.high - .10 * STEP); me.vf = near(me.vf, C3, .6); me.ox += me.vf * STEP; me.rx = near(me.rx, 5.2, .6); me.turnTo(me.seaward + Math.PI); me.rs += STEP * 1.2 * 2 ** (-me.pt / .8);
+      if (me.pt > 1.35) { me.melts = 'shoal'; if (me.pt > 1.75) me.toShoal(); } return; }
     // the near sea carries the board the rest of the way, slower and slower
-    const out = me.out(), x = (Math.sqrt(9 + .22 * max(out, 0)) - 3) / .11, w = out > 9 ? me.shoal?.(me.wx, me.wz) : null; me.v = near(me.v, w ? w.v + clamp((w.front + AFTER) * .7, -1.4, 1.8) : out > 3 ? 3 + .11 * x : 0, .5);   /* w: the white wave of the near sea. He stays two meters in front of its crest */
+    const out = me.out(), x = (Math.sqrt(9 + .22 * max(out, 0)) - 3) / .11, w = out > 9 ? me.shoal?.(me.wx, me.wz) : null; me.v = near(me.v, w ? w.v + clamp((w.front + AFTER) * .7, -1.4, 1.8) : out > 3 ? 3 + .11 * x : 0, .5);   /* w: the white wave of the near sea. He stays just in front of its crest */
     me.turnTo(me.seaward + Math.PI + clamp((c.north(me.wx, me.wz) - HOME) / 60, -.35, .35)); me.ground(STEP * me.v); me.mode = out > 12 ? 'wave' : 'off'; if (out < 4.5) { me.go('walk'); me.tell('splash', {small: true}); }
   }
   /** out of the sky, from the old door on the dune (street-ride.js: leap): over the wet sand and down behind the first white water, where the arms go on paddling */
@@ -138,10 +139,10 @@ export class SurfRide {
   /** up the sand to the log, dripping, the board under the arm. A few easy steps, then the picture melts (melts: main.js waits for it) and the last meters before the log are left */
   walkUp() {
     const me = this, c = me.c, a = c.west(me.wx, me.wz), d = c.north(me.wx, me.wz), T = TIMES; me.mode = me.pt < T.off ? 'off' : 'walk'; me.v = near(me.v, me.pt < T.off ? .4 : T.walk, .4); const ta = me.goal[0] - a, td = me.goal[1] - d, left = hypot(ta, td), x = D3[0] * ta + N3[0] * td, z = D3[1] * ta + N3[1] * td; me.turnTo(atan2(x, -z)); me.ground(STEP * me.v);
-    if (me.pt > T.off + 2.6 && left > 22) { me.melts = true; if (me.pt > T.off + 2.9) me.byLog(); } if (left < 3.2 && !me.ended) { me.ended = true; me.tell('end'); }
+    if (me.pt > T.off + 1.0 && left > 22) { me.melts = true; if (me.pt > T.off + 1.3) me.byLog(); } if (left < 3.2 && !me.ended) { me.ended = true; me.tell('end'); }
   }
-  /** the same way, twelve meters before its end */
-  byLog() { const me = this, c = me.c, a = c.west(me.wx, me.wz), d = c.north(me.wx, me.wz), ta = me.goal[0] - a, td = me.goal[1] - d, k = max(0, 1 - 12.5 / hypot(ta, td)), q = W(a + ta * k, d + td * k, 0); me.wx = q[0]; me.wz = q[2]; me.th = atan2(D3[0] * ta + N3[0] * td, -(D3[1] * ta + N3[1] * td)); me.v = TIMES.walk; me.melts = false; me.keep(me.A); me.keep(me.B); me.tell('by the log'); }
+  /** the same way, nine meters before its end */
+  byLog() { const me = this, c = me.c, a = c.west(me.wx, me.wz), d = c.north(me.wx, me.wz), ta = me.goal[0] - a, td = me.goal[1] - d, k = max(0, 1 - 9.5 / hypot(ta, td)), q = W(a + ta * k, d + td * k, 0); me.wx = q[0]; me.wz = q[2]; me.th = atan2(D3[0] * ta + N3[0] * td, -(D3[1] * ta + N3[1] * td)); me.v = TIMES.walk; me.melts = false; me.keep(me.A); me.keep(me.B); me.tell('by the log'); }
   goal = [1656.5, 190.6];                                        // just below the south end of the log
   /** how much white water rolls over a camera under water, 0..1 */
   get white() { const P = this.part, t = this.pt; return P === 'dive' ? ss(.35, 1.05, t) * (1 - ss(1.5, 2.3, t)) : this.fell ? 1 - ss(.5, 2.4, t) * .85 : 0; }

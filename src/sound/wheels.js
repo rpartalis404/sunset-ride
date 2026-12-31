@@ -20,9 +20,8 @@ const LAY = {street: [[.47, 'catch', .10, .95, 20000], [2.07, 'clack', .08, .8, 
 // at a sprint wheels get louder and higher more slowly than they turn: past 12 m/s the pitch would become a whine that no wheel makes
 const paceOf = v => v < 12 ? v / 8 : 1.5 + (v - 12) * .052, whirls = name => /^(backflip|frontflip|spin|mctwist|truck|around|alley|rodeo)$/.test(name);   // tricks in which the whole body turns: a deeper rush of cloth and air
 // a break on the log, second by second as src/rider/treats.js moves the hands: when, what, how loud, pitch, dullness, which version (breath: 0 in, 1 out)
-// Measured in the game beside the sea: each of them stands about 3 to 20 dB out of the surf in its best octave (can, flint and foil most), and none is as loud as the surf as a whole (tools/checks/sound.mjs log)
+// Measured in the game beside the sea: each of them stands about 3 to 20 dB out of the surf in its best octave (can and foil most), and none is as loud as the surf as a whole (tools/checks/sound.mjs log)
 const BREAK = {drink: [[.98, 'can', .17], [2.64, 'gulp', .15], [3.09, 'gulp', .13, .94], [4.62, 'breath', .15, 1.12, 4800, 1], [6.50, 'slap', .28, .62, 1700]],
-  smoke: [[2.42, 'flint', .13], [3.02, 'glow', .050, 1.25], [3.98, 'breath', .13, 1.25, 3600, 1], [7.02, 'glow', .075], [8.98, 'breath', .14, .94, 4000, 1], [12.10, 'glow', .060, 1.1], [12.90, 'breath', .12, 1.2, 3600, 1], [14.42, 'tin', .13, 1.06], [15.36, 'brush', .18, 1.5, 4200], [16.14, 'tin', .14, .94]],
   snack: [[1.00, 'foil', .055, .9], [1.92, 'foil', .085], [2.54, 'foil', .095, 1.05], [3.94, 'bite', .20], [7.49, 'bite', .20, .95], [9.52, 'foil', .055, .9], [10.17, 'brush', .135, 1.25, 6000], [10.41, 'brush', .13, 1.35, 6000]]};
 const {abs, floor, min, max, random, sin} = Math, BLACK = [[4767, 4956], [5145, 5334]], RAILS = [-2.62, -1.18, 1.18, 2.62], JUDAH = 207.3, near = (a, b) => a + (b - a) * random();
 // edges on the way, built once for a course: meter, how hard, kind (0 a crack or a seam in the road, 1 paint, 2 a root or the edge of another ground, 3 dry leaves)

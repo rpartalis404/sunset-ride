@@ -140,7 +140,7 @@ export class Figure {
   greet(x, z) { if (this.hail.t > 1.7) { this.hail.t = 0; this.hail.x = x; this.hail.z = z; this.hail.side = 0; this.hail.kind = 0; } }
   /** a flat hand over the eyes, looking into the light at x, z, for about three seconds */
   shade(x, z, long = 3.2) { if (this.hail.t > 1.7) { this.hail.t = 1.7 - long; this.hail.x = x; this.hail.z = z; this.hail.side = 0; this.hail.kind = 1; this.hail.long = long; } }
-  /** sitting on the log: 'drink' | 'smoke' | 'snack' | 'all'. Everything about it is in treats.js */
+  /** sitting on the log: 'drink' | 'snack' | 'all'. Everything about it is in treats.js */
   treat(what) { this.treats.ask(what); }
   /** null, or what the hands and the mouth are doing right now, in meters of the world (see treats.js) */
   get treating() { return this.treats.next ? this.treats.told : null; }

@@ -59,7 +59,7 @@ export function makeSealife({ride, sea, far, spots}) {
   /* ---- pelicans: along the front of the wave, an arm's length above the lip ---- */
   const P = life.pelicans = thing(), wings = spot('pelicans', 'pelican'), line = Array.from({length: 5}, (_, i) => ({i, y: 0, x: 0, amp: 0, beat: rnd(i + 3), px: 0, pz: 0, vx: 0, vz: 0, vy: 0, th: HEADING, tilt: 0, bank: 0, size: .95 + .1 * rnd(i + 9)})), pose1 = {}; let phase = 'off', lead = 0, gone = 0, over = 0, done = -1, flows = false;
   const pelicans = (dt, S, h) => {
-    const rides = ride.part === 'wave' && ride.mode === 'wave' && !ride.hollow, comes = ride.n === 1 || ride.n !== 3 && (ride.flow?.felt ?? 0) > .75;
+    const rides = ride.part === 'wave' && ride.mode === 'wave' && !ride.hollow, comes = ride.n === 1 || ride.n === 4 && (ride.flow?.felt ?? 0) > .75;   /* on two waves of five: on every one it would be the same show again */
     if (phase === 'off') { P.near = false; wings.on = false; if (!(rides && comes && ride.pt > 5.2 && done !== ride.n)) { birds.wear([]); return; } phase = 'on'; done = ride.n; flows = ride.n !== 1; gone = over = 0; lead = S.ws - 10; for (const b of line) { b.y = SEA + crest(lead - b.i * 3.1) + 2.6 + .3 * b.i; b.x = .1; b.amp = .2; toWorld(b.x, lead - b.i * 3.1, q); b.px = q[0]; b.pz = q[1]; b.th = HEADING; } }
     const rel = lead - S.ws; if (phase === 'on') { lead += ((ride.vs ?? 7.4) + lerp(4.2, rel < 12 ? 1.75 : 3.6, ss(-9, -2, rel))) * dt; if (!rides || rel > 24 || flows && (ride.flow?.felt ?? 0) < .6) phase = 'leave'; }   // on the first wave they come by themselves, later only to a rider in full flow, and go when it is gone
     let best = 1e9; for (const b of line) {

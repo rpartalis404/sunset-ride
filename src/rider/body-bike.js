@@ -18,10 +18,10 @@ const HAND = [.301, -.622, .723], ELBOW = [.369, -.623, -.690], CX = new THREE.V
 stance('mtb', 'hip 0 117 -30, pelvis 90 41 0, chest 0 14 0, gaze 90 -4 0, f0 0 0 0 87 -3, f1 0 0 0 93 -3, h0 34 -38 24, h1 -34 -38 24, hold 1 1, curl 1.45 1.45, elbow .34 .31, knee .05 .04');     // on level pedals, knees and elbows soft
 stance('seat', 'hip 0 109.6 -34.4, pelvis 90 31 0, chest 0 23 0, gaze 90 -5 0, f0 0 0 0 87, f1 0 0 0 93, h0 34 -40 26, h1 -34 -40 26, hold 1 1, curl 1.4 1.4, elbow .20 .17, knee .02 .02');       // in the saddle
 stance('stop', 'hip -9.5 90 -31, pelvis 96 14 3, chest -4 22 0, gaze 90 -2 0, f0 0 0 0 85, f1 0 0 0 102, h1 -11 -36 27, hold 1 0, curl 1.3 .6, elbow .1 .05, ride 0 0 0 0 0 8, step 0 1, at1 -30 0 -9');   // one foot in the dirt, the bike leaning against the thigh
-/* the hop: press, pull the front up, spring, push the bars away so that the back follows, and float over it */
+/* the hop: press (both wheels stay on the ground: nose 0, or the front would rise from the first moment on), pull the front up, spring, push the bars away so that the back follows, and float over it */
 addMoves(`
 bunny mtb 2.0, air .6 1.26, hang .93 1.07
- crouch .42, hip 0 -26 -17, pelvis 0 7, chest 0 2, gaze 0 2, elbow .30 .34, knee .12 .16, f0 0 0 0 0 -6, f1 0 0 0 0 -6
+ crouch .42, hip 0 -26 -17, pelvis 0 7, chest 0 2, nose 0, gaze 0 2, elbow .30 .34, knee .12 .16, f0 0 0 0 0 -6, f1 0 0 0 0 -6
  pull .55, hip 0 -7 -21, pelvis 0 -15, chest 0 -10, nose 15, elbow -.28 -.25, f0 0 0 0 0 -4, f1 0 0 0 0 -4
  pop .63, hip 0 8 -12, pelvis 0 -14, chest 0 -10, nose 25, elbow -.22 -.2, f0 0 0 0 0 8, f1 0 0 0 0 8, gaze 0 -2
  push .78, hip 0 -8 3, pelvis 0 8, chest 0 4, nose 10, elbow .04 .10, f0 0 0 0 0 27, f1 0 0 0 0 27, knee .12 .10

@@ -36,8 +36,8 @@ export function orderStreet({range, light = LIGHT, only = ONLY} = {}) {
       if (p.card.i.length) cardMesh(p.card, names.mat); if (p.sign.i.length) cardMesh(p.sign, shopSigns(), 420); lampHalos([...p.lamps.map(l => W(l.a, l.d, l.y)), ...p.high]);
       const by = new Map(); for (const l of p.wires) { const k = Math.floor((l[0][0] * D3[0] + l[0][2] * D3[1]) / 260); if (!by.has(k)) by.set(k, []); by.get(k).push(l); } for (const l of by.values()) wireMesh(l, light ? 260 : 620);
     }
-    // the light version has other meshes: windows end at 230 m, trims at 60, small parts at 90. In the table of what can be seen from where (world/seen.js) they go by the full version's number
-    const known = (m, k) => { if (light && KEYS[k]) m.userData.key = KEYS[k]; };
+    // the light version has other meshes: windows end at 230 m, trims at 60, small parts at 90. In the table of what can be seen from where (world/seen.js) they go by the full version's number, and so do the full version's own: a hydrant with more faces does not make a stranger of its whole block
+    const known = (m, k) => { if (KEYS[k]) m.userData.key = KEYS[k]; };
     for (const p of parts) if (p.what === 'kit') { const S = p.key[0] === 'S';
         if (p.big) known(kitMesh(p.big, {name: 'houses ' + p.key, max: S ? 520 : 0}), p.key); if (p.bits) known(kitMesh(p.bits, {name: 'house windows ' + p.key, max: 230, shadow: false}), p.key); if (p.mid) known(kitMesh(p.mid, {name: 'house trims ' + p.key, max: 60, shadow: false}), p.key);
         if (p.small) known(kitMesh(p.small, {name: 'house parts ' + p.key, max: light ? 90 : S ? 160 : 230, noAO: true, shadow: false}), '-' + p.key); }

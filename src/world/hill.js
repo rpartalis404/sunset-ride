@@ -8,6 +8,7 @@ import {pastRider, underRider} from '../shared/picture.js';
 import {ribbon, floor} from './floor.js';
 import {ss, westOf, northOf} from '../shared/frame.js';
 import {hillOwns} from './upper.js';
+import {stairEdges} from '../street/edges.js';
 import {FOOT} from '../rules/course.js';
 import {soilT, groundM, meshOf, wildFloor, plainFloor, plainNormal} from '../trail/ground.js';
 import {LIGHT} from '../shared/device.js';
@@ -61,6 +62,7 @@ function sideStreets(land, up) {
 }
 export function hillGround(land, course, yard = null) {   // yard: the clearing under the tower (src/rules/yard.js), where the road begins
   const st = Float32Array.from({length: land.n}, (_, s) => { let v = 0; for (let k = -2; k <= 2; k++) v += +!!course.stairs[Math.max(0, Math.min(land.n - 1, s + k))]; return v / 5; }), up = course.upper, kind = s => [up ? land.openAt(s, -1) : 0, up ? land.openAt(s, 1) : 0, st[Math.max(0, Math.min(land.n - 1, Math.round(s)))], ss(3.4, .6, s)], sink = up ? (x, z) => { const a = westOf(x, z), d = northOf(x, z); return (yard ? yard.press(x, z) : 0) + .5 * ss(2.0, .9, up.sideAt(x, z).e) + (a > -1716 ? .5 * ss(-14.6, -12.8, d) : 0); } : null, drop = (s, d) => { if (s < 0) return .035 * s * s + .6 * ss(1.7, 2.1, Math.abs(d) - land.half(0)); for (const f of course.steps) { const a = Math.max(f.treads[0].s0, f.treads[0].s1 - 2.2) + 1.1, b = f.to - .2; if (s > a && s < b && Math.abs(d) < land.half(s) + .09) return .42; } return 0; }, skip = (x, z) => { const a = westOf(x, z), d = northOf(x, z); return a > -1712 && d > -146 && d < 306 && !(d < -9 && hillOwns(land, a, Math.min(d, -13), x, z, 82)); }, out = [];
+  if (course.steps?.length) stairEdges(course);
   for (const o of ribbon(land, {before: 4, from: 0, to: FOOT, along: 1, piece: 100, across, kind, sink, drop})) { const m = meshOf(o, roadM, 'hill road'); m.userData.max = 900; out.push(m); }
   for (const o of floor(land, {under: s => s < .02 ? -9 : land.half(s) + 7.4, to: 2812, kind: () => [0, 0, 0, 0], sink, skip})) { const m = meshOf(o, groundM, 'hill floor'); m.userData.max = 1300; out.push(m); }
   if (up) for (const o of sideStreets(land, up)) { const m = meshOf(o, roadM, 'side streets'); m.userData.max = 900; out.push(m); } return out;

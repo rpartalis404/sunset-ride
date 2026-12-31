@@ -35,20 +35,20 @@ const lift = (f, d) => (u, v) => add3(f(u, v), facing(f, u, v), typeof d === 'fu
 const sheet = (front, back, side, mid) => { const F0 = front(0), F1 = front(1), B0 = back(0), B1 = back(1), P = (a, s) => { if (a < 0) { const q = P(-a, s); return [-q[0], q[1], q[2]]; } const F = front(a), B = back(a), S = side(s), M = mid(s), o = []; for (let i = 0; i < 3; i++) o.push((1 - s) * F[i] + s * B[i] + (1 - a) * M[i] + a * S[i] - (1 - s) * ((1 - a) * F0[i] + a * F1[i]) - s * ((1 - a) * B0[i] + a * B1[i])); return o; }; return P; };
 
 /* ---------- surfaces: c color, own 1 = the car's own paint, r how rough, f how much it mirrors looked at squarely, g how clear that mirror is, sky how much of the sky reaches it, tag what the material draws on it ---------- */
-export const TAG = {plain: 0, paint: 1, tire: 2, bowl: 3, tail: 4, blink: 5, grille: 6, pane: 7, lens: 8, shade: 9, disc: 10};   // disc 10 with holes, 11 a smooth cap, 12 with spokes
+export const TAG = {plain: 0, paint: 1, tire: 2, bowl: 3, tail: 4, blink: 5, grille: 6, pane: 7, lens: 8, shade: 9, disc: 10, sign: 13};   // disc 10 with holes, 11 a smooth cap, 12 with spokes; sign: the license plate
 const S = (o, base = {}) => ({c: [.5, .5, .5], own: 0, r: .5, f: .04, g: 0, sky: 1, tag: 0, ...base, ...o}), gray = (v, o) => S({c: [v, v, v * 1.04], ...o});
 const L = {
   paint: S({c: [.6, .6, .6], own: 1, r: .34, f: .045, g: 1, tag: TAG.paint}), cream: S({c: [.66, .60, .49], r: .36, f: .045, g: 1, tag: TAG.paint}), dim: S({c: [.3, .3, .3], own: .55, r: .6, f: .03, g: .3, sky: .45, tag: TAG.plain}),
   rubber: gray(.018, {r: .78, f: .03, g: .10}), plastic: gray(.030, {r: .62, f: .04, g: .28}), gloss: gray(.020, {r: .3, f: .045, g: .8}), dark: gray(.010, {r: .9, f: .01, g: 0, sky: .22}), chrome: S({c: [.42, .42, .43], r: .28, f: .62, g: 1}), steel: S({c: [.30, .31, .32], r: .42, f: .32, g: .6}), white: S({c: [.62, .62, .60], r: .4, f: .045, g: .7}),
   mirror: S({c: [.02, .02, .025], r: .2, f: .86, g: 1}), grille: gray(.030, {r: .5, f: .10, g: .6, sky: .7, tag: TAG.grille}), amber: S({c: [.62, .20, .02], r: .25, f: .05, g: .9, tag: TAG.blink}), red: S({c: [.34, .012, .010], r: .25, f: .05, g: .9, tag: TAG.tail}), clear: S({c: [.55, .55, .55], r: .25, f: .05, g: .9, tag: TAG.blink}),
-  bowl: S({c: [.40, .40, .42], r: .22, f: .70, g: 1, sky: .8, tag: TAG.bowl}), tire: gray(.020, {r: .86, f: .02, g: .05, tag: TAG.tire}), well: gray(.006, {r: 1, f: 0, g: 0, sky: .12}), seat: S({c: [.060, .055, .053], r: .9, f: .02, g: 0, sky: .45}), board: S({c: [.56, .47, .30], r: .32, f: .045, g: .8}), stripe: S({c: [.40, .085, .045], r: .32, f: .045, g: .8}), curtain: S({c: [.30, .17, .075], r: .95, f: .02, g: 0, sky: .7}), trim: S({c: [.040, .040, .045], r: .7, f: .03, g: .15, sky: .5}), plate: S({c: [.50, .50, .47], r: .5, f: .04, g: .5}), pane: S({c: [.012, .014, .015], r: .12, f: .06, g: 1, tag: TAG.pane}), lens: S({c: [.3, .3, .3], r: .12, f: .06, g: 1, tag: TAG.lens}),
+  bowl: S({c: [.40, .40, .42], r: .22, f: .70, g: 1, sky: .8, tag: TAG.bowl}), tire: gray(.020, {r: .86, f: .02, g: .05, tag: TAG.tire}), well: gray(.006, {r: 1, f: 0, g: 0, sky: .12}), seat: S({c: [.060, .055, .053], r: .9, f: .02, g: 0, sky: .45}), board: S({c: [.56, .47, .30], r: .32, f: .045, g: .8}), stripe: S({c: [.40, .085, .045], r: .32, f: .045, g: .8}), curtain: S({c: [.30, .17, .075], r: .95, f: .02, g: 0, sky: .7}), trim: S({c: [.040, .040, .045], r: .7, f: .03, g: .15, sky: .5}), plate: S({c: [.60, .60, .57], r: .5, f: .04, g: .5, tag: TAG.sign}), pane: S({c: [.012, .014, .015], r: .12, f: .06, g: 1, tag: TAG.pane}), lens: S({c: [.3, .3, .3], r: .12, f: .06, g: 1, tag: TAG.lens}),
 };
 
 /* ---------- a mold collects the pieces ---------- */
 class Mold {
-  constructor() { this.v = []; this.n = 0; this.twice = false; this.part = 0; this.opt = 0; this.lines = null; }
+  constructor() { this.v = []; this.n = 0; this.twice = false; this.part = 0; this.opt = 0; this.lines = null; this.sign = null; }
   /** one corner: place, normal, surface, own coordinates s t */
-  corner(p, n, k, s, t) { const l = this.lines ? this.lines(p, n) : NOLINE; this.v.push(p[0], p[1], p[2], n[0], n[1], n[2], k, this.part, this.opt, l[0], l[1], s, t); }
+  corner(p, n, k, s, t) { let l = this.lines ? this.lines(p, n) : NOLINE; if (k.tag === TAG.sign && this.sign) { const q = this.sign; s = lim(.5 - p[0] / (2 * q.half)); t = lim((p[1] - q.y0) / (q.y1 - q.y0)); l = [(PLATES.w * mix(.01, .99, s)) / SHEET.wide, PLATES.h * mix(.985, .015, t) / SHEET.high]; } this.v.push(p[0], p[1], p[2], n[0], n[1], n[2], k, this.part, this.opt, l[0], l[1], s, t); }
   /** four corners counterclockwise seen from outside, with their normals, and the same mirrored to the other side when `twice` is on */
   quad(P, N, k, st = ST) {
     for (let i = 0; i < 4; i++) this.corner(P[i], N[i], k, st[i][0], st[i][1]); this.n++; if (!this.twice) return;
@@ -79,6 +79,8 @@ class Mold {
       for (let j = 0; j < n; j++) { const a = mix(from, to, j / n), b = mix(from, to, (j + 1) / n), at = (q, t) => [q[0], y + q[1] * sin(t), z + q[1] * cos(t)], no = (q, t) => [q[0], q[1] * sin(t), q[1] * cos(t)], co = (q, t) => [q[1] * cos(t), q[1] * sin(t)]; this.quad([at(P[i], a), at(P[i], b), at(P[i + 1], b), at(P[i + 1], a)], [no(na, a), no(na, b), no(nb, b), no(nb, a)], look, [co(P[i], a), co(P[i], b), co(P[i + 1], b), co(P[i + 1], a)]); } }
   }
 }
+/** the license plates: a sheet of invented ones in the fourth channel of the picture of lines, w x h points each, `across` in a row. cars.js writes them */
+export const PLATES = {w: 128, h: 64, across: 8, rows: 4};
 const ST = [[0, 0], [1, 0], [1, 1], [0, 1]], NOLINE = [0, 0], SIDES = [['x', [0, 0, -1], [0, 1, 0], [1, 0, 0]], ['X', [0, 0, 1], [0, 1, 0], [-1, 0, 0]], ['y', [1, 0, 0], [0, 0, -1], [0, 1, 0]], ['Y', [1, 0, 0], [0, 0, 1], [0, -1, 0]], ['z', [1, 0, 0], [0, 1, 0], [0, 0, 1]], ['Z', [-1, 0, 0], [0, 1, 0], [0, 0, -1]]];   // small letter: the side toward plus
 const turn = ([x, y, z, a = 0, b = 0, c = 0]) => { const A = cos(a), a1 = sin(a), B = cos(b), b1 = sin(b), C = cos(c), c1 = sin(c); return (p, w) => { let [X, Y, Z] = p; [Y, Z] = [Y * A - Z * a1, Y * a1 + Z * A]; [X, Z] = [X * B + Z * b1, Z * B - X * b1]; [X, Y] = [X * C - Y * c1, X * c1 + Y * C]; return [X + x * w, Y + y * w, Z + z * w]; }; };
 
@@ -230,13 +232,16 @@ function tail({m, A, near}, u0, u1, q0, q1, fields) {
   const Up = lift(A, near ? .014 : .004), us = near ? list(u0, u1, 4) : [u0, mix(u0, u1, .6), u1]; let a = q0; if (near) { const R = rim(u0, u1, q0, q1, 2); m.band(R.map(r => A(...r)), R.map(r => Up(...r)), L.red); }
   for (const [share, k] of near ? fields : [fields.at(-1)]) { const b = mix(q0, q1, share); m.patch(Up, us, [a, b], k); a = b; }
 }
+/** the license plate at the back, as wide and high as in California, in a narrow frame. Its middle half is built and mirrored, but the picture on it runs through (Mold.corner) */
+function plate({m, A, near}, q0, frame) { const q1 = q0 + .150, q = (q0 + q1) / 2, at = x => { let a = 4, b = 5; for (let i = 0; i < 20; i++) { const u = (a + b) / 2; if (A(u, q)[0] > x) a = u; else b = u; } return a; }, half = .151; if (near) pad(m, A, at(half + .012), 5, q0 - .011, q1 + .011, .003, frame); m.sign = {half, y0: A(5, q0)[1], y1: A(5, q1)[1]}; pad(m, A, at(half), 5, q0, q1, .008, L.plate, {edge: L.plastic}); m.sign = null; }
 const inside4 = (h, u, q) => u > h[0] && u < h[1] && q > h[2] && q < h[3];
 /** mirror on its arm, door handles, seats, headrests, dashboard, steering wheel */
 function inside({B, m, A, H}) {
   const {z, y, body, handles, flap} = B.extras, p = H(2.5, 0, z), x = p[0] + .035; m.lines = null; m.twice = true;
   // mirror: a foot at the corner of the window, a short arm, a shell that is round in front, the glass facing back
   m.flat([p[0] + .006, y - .075, z - .07], [p[0] + .006, y - .075, z + .075], [p[0] + .002, y - .02, z + .045], [p[0] - .010, y + .02, z - .07], L.plastic); m.block(p[0] - .01, x + .05, y - .035, y - .008, z - .022, z + .022, L.plastic, {soft: .5, skip: 'X'});
-  const cx = x + .112, a = .084, b = .056, S = (u, v) => { const t = u * PI * 2, k = sin(v * PI / 2), q = cos(v * PI / 2), e = 2.6, c = cos(t), s1 = sin(t), r = (abs(c) ** e + abs(s1) ** e) ** (-1 / e); return [cx - a * r * c * k, y + .022 + b * r * s1 * k, z - .025 + .085 * q]; }; m.patch(S, list(0, 1, 6), [.05, .55, 1], L[body], {e: .01, flip: true}); m.flat([cx + a * .92, y + .022 - b * .9, z - .026], [cx - a * .92, y + .022 - b * .9, z - .026], [cx - a * .92, y + .022 + b * .9, z - .026], [cx + a * .92, y + .022 + b * .9, z - .026], L.mirror); m.flat([cx + a, y + .022 - b, z - .0252], [cx - a, y + .022 - b, z - .0252], [cx - a, y + .022 + b, z - .0252], [cx + a, y + .022 + b, z - .0252], L.rubber);
+  const cx = x + .098, a = .070, b = .047, S = (u, v) => { const t = u * PI * 2, k = sin(v * PI / 2), q = cos(v * PI / 2), e = 2.2, c = cos(t), s1 = sin(t), r = (abs(c) ** e + abs(s1) ** e) ** (-1 / e); return [cx - a * r * c * k, y + .022 + b * r * s1 * k, z - .025 + .085 * q]; }; m.patch(S, list(0, 1, 10), [.05, .45, .8, 1], L[body], {e: .01, flip: true});
+  const round = (k, d) => { const t = -(k + .5) / 10 * PI * 2, c = cos(t), s1 = sin(t), r = (abs(c) ** 2.2 + abs(s1) ** 2.2) ** (-1 / 2.2); return [cx + a * k1 * r * c, y + .022 + b * k1 * r * s1, z - d]; }; let k1 = 1; const rimO = list(0, 10, 10).map(k => round(k, .0252)); k1 = .90; const rimI = list(0, 10, 10).map(k => round(k, .0270)); for (let k = 0; k < 10; k++) m.flat(rimO[k], rimO[k + 1], rimI[k + 1], rimI[k], L.rubber); for (let k = 1; k < 9; k += 2) m.flat(rimI[0], rimI[k], rimI[k + 1], rimI[k + 2], L.mirror);   // a small oval glass in a thin rim
   // handles: a dark hollow with a flap in it
   for (const [hz, hy] of handles) { const f = (u, v) => A(A.u(hz + .068 - u * .136), A.q(hy + (v - .5) * .040, hz)); m.patch(lift(f, .0015), [0, 1], [0, 1], L.dark); const o = f(.5, .5); m.block(o[0] + .002, o[0] + .022, o[1] - .004, o[1] + .016, hz - .062, hz + .062, L[flap], {soft: .5, skip: 'X'}); }
   // inside: dark shapes against the evening
@@ -255,7 +260,7 @@ const ENDS = {
     sweep(m, lineF, uF, near ? P : P1, near ? K : [L.plastic, L.paint, L.paint], {soft: .9}); sweep(m, lineR, uR, near ? P : P1, near ? K : [L.plastic, L.paint, L.paint], {soft: .9}); if (near) { const strip = [[.057, -.020], [.068, 0], [.057, .024]]; sweep(m, lineF, uF, strip, L.rubber); sweep(m, lineR, uR, strip, L.rubber); }
     // back: lamps at the corners, the tailgate between them, a pale plate in a hollow
     const T = [3.30, 4.02, .70, .885], ur = near ? [2.97, T[0], 3.66, T[1], 4.5, 5] : [2.97, T[0], T[1], 5], qr = near ? [B.lowR, .48, T[2], T[3], ...C.bend] : [B.lowR, T[2], T[3], A.lid]; m.lines = C.back;
-    m.patch(A, ur, qr, L.paint, {nudge: .05, hole: (u, q) => inside4(T, u, q), to: (u, q) => [u, q <= B.lowR ? mix(B.lowR, B.low, ease(3.8, 3, u)) : q]}); m.lines = null; tail(C, ...T, [[.30, L.amber], [.42, L.clear], [1, L.red]]); pad(m, A, 4.60, 5, .625, .735, .002, L.dark); pad(m, A, 4.64, 5, .638, .722, .006, L.plate);
+    m.patch(A, ur, qr, L.paint, {nudge: .05, hole: (u, q) => inside4(T, u, q), to: (u, q) => [u, q <= B.lowR ? mix(B.lowR, B.low, ease(3.8, 3, u)) : q]}); m.lines = null; tail(C, ...T, [[.30, L.amber], [.42, L.clear], [1, L.red]]); plate(C, .594, L.dark);
     bonnet(C); house(C, {frame: L.gloss, last: L.gloss, rear: {edge: [.03, .03, .035, .05], round: .07, frame: L.gloss, post: .10}, round: .05});
   },
   wagon(C) {
@@ -267,7 +272,7 @@ const ENDS = {
     lamp(C, ...F, .075); pad(m, A, ...T, near ? .006 : .003, L.amber, {nu: near ? 3 : 1});
     // back: the tailgate, upright lamps at the corners, a pale plate
     const R = [3.2, 4.13, .505, .845], ur = near ? [2.97, R[0], 3.6, R[1], 4.5, 5] : [2.97, R[0], R[1], 5], qr = near ? [B.lowR, R[2], .765, .790, R[3], ...C.bend] : [B.lowR, R[2], .79, R[3], A.lid]; m.lines = C.back;
-    m.patch(A, ur, qr, L.paint, {nudge: .06, hole: (u, q) => inside4(R, u, q), to: (u, q) => [u, q <= B.lowR ? mix(B.lowR, B.low, ease(3.7, 3, u)) : q]}); m.lines = null; tail(C, ...R, [[.30, L.red], [.44, L.clear], [.62, L.amber], [1, L.red]]); pad(m, A, 4.76, 5, .575, .69, .004, L.plate); if (near) pad(m, A, 4.70, 5, .705, .725, .014, L.steel);
+    m.patch(A, ur, qr, L.paint, {nudge: .06, hole: (u, q) => inside4(R, u, q), to: (u, q) => [u, q <= B.lowR ? mix(B.lowR, B.low, ease(3.7, 3, u)) : q]}); m.lines = null; tail(C, ...R, [[.30, L.red], [.44, L.clear], [.62, L.amber], [1, L.red]]); plate(C, .548, L.plastic); if (near) pad(m, A, 4.70, 5, .712, .730, .014, L.steel);
     // bumpers: a steel beam with a thick black strip, drawn around the corner
     beam(C, .455);
     // a rubbing strip along the doors, two rails on the roof
@@ -286,7 +291,7 @@ ENDS.van = C => {
   { const zs = [1.70, H.start(0)]; m.band(zs.map(z => A(A.u(z), A.lid)), zs.map(() => H(2, 0)), L.cream); }
   // back: small upright lamps, one big door with a window
   const T = [3.25, 3.86, .60, .82], ur = near ? [2.97, T[0], T[1], 4.3, 5] : [2.97, T[0], T[1], 5], qr = near ? [B.lowR, .46, T[2], T[3], B.two, ...C.bend] : [B.lowR, T[2], T[3], B.two, A.lid]; m.lines = C.back;
-  m.patch(A, ur, qr, tone, {nudge: .05, hole: (u, q) => inside4(T, u, q), to: low(u => ease(3.8, 3, u))}); m.lines = null; tail(C, ...T, [[.30, L.clear], [.52, L.amber], [1, L.red]]); pad(m, A, 4.72, 5, .60, .70, .004, L.plate); if (near) pad(m, A, 4.84, 5, .735, .765, .014, L.chrome);
+  m.patch(A, ur, qr, tone, {nudge: .05, hole: (u, q) => inside4(T, u, q), to: low(u => ease(3.8, 3, u))}); m.lines = null; tail(C, ...T, [[.30, L.clear], [.52, L.amber], [1, L.red]]); plate(C, .552, L.chrome); if (near) pad(m, A, 4.84, 5, .735, .765, .014, L.chrome);
   // a chrome line where the colors meet, white bumpers, windows, rack and board
   sweep(m, along(A, B.two), near ? [0, .6, 1, 1.5, 2, 3, 3.5, 4, 5] : [0, 1, 1.5, 2, 3, 4, 5], [[.002, -.009], [.006, .009]], L.chrome, {soft: 0}); beam(C, .43, L.cream, L.cream); house(C, {frame: L.cream, last: L.cream, rear: {edge: [.10, .10, .06, .09], round: .08, post: .09}, round: .06, first: 0}); board(C, 1.18, -1.72, 1.875);
 };

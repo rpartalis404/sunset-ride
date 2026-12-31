@@ -26,12 +26,13 @@ export class Voices {
   }
   hush() { for (const v of this.all) if (v.until > this.desk.now) v.g.gain.setTargetAtTime(0, this.desk.now, .05); }
 }
+const OUT = .5 / 1.2928;   // how loud the master is
 export class Desk {
   constructor(ctx, to = ctx.destination) {
     this.ctx = ctx; this.now = ctx.currentTime; this.store = new Map(); this.loops = []; this.awake = true;
     // the master: a little headroom, one low-pass for diving under water, a soft limiter (Chrome lifts everything by 1.2928 behind these settings: measured, and taken back), and behind it a curve that no peak can leave
     const clip = this.clip = ctx.createWaveShaper(), curve = new Float32Array(4097); for (let i = 0; i <= 4096; i++) { const x = (i / 2048 - 1) * 2, a = abs(x); curve[i] = Math.sign(x) * (a < .7 ? a : .7 + .27 * tanh((a - .7) / .27)); } clip.curve = curve; clip.connect(to);
-    this.trim = this.gain(.5 / 1.2928, clip); const lim = this.limiter = ctx.createDynamicsCompressor(); lim.threshold.value = -6; lim.knee.value = 5; lim.ratio.value = 9; lim.attack.value = .002; lim.release.value = .16; lim.connect(this.trim); this.head = this.gain(.86, lim); this.wet = this.filter('lowpass', 20000, .5, 0, this.head); this.under = new Dial(this, this.wet.frequency, 20000, .08, .02);
+    this.trim = this.gain(OUT, clip); const lim = this.limiter = ctx.createDynamicsCompressor(); lim.threshold.value = -6; lim.knee.value = 5; lim.ratio.value = 9; lim.attack.value = .002; lim.release.value = .16; lim.connect(this.trim); this.head = this.gain(.86, lim); this.wet = this.filter('lowpass', 20000, .5, 0, this.head); this.under = new Dial(this, this.wet.frequency, 20000, .08, .02);
     // three ways in: what the rider does, what the world does (its single things apart: only they have an echo), and the band
     this.effects = this.gain(1, this.filter('highpass', 42, .7, 0, this.wet)); this.loud = new Dial(this, this.effects.gain, 1, .08); this.ride = this.gain(1, this.effects); this.world = this.gain(1, this.effects); this.points = this.gain(1, this.world); this.near = new Dial(this, this.ride.gain, 1, .1); this.wide = new Dial(this, this.world.gain, 1, .1); this.music = this.gain(1, this.wet); this.bandAt = new Dial(this, this.music.gain, 1, .1);
     // what is heard under water goes around that low-pass; level() moves both ways in together
@@ -39,6 +40,8 @@ export class Desk {
     // rooms: the fronts of the houses, the trunks of a wood, a tunnel, a hollow wave, the bowl of a stadium. Each hears the rider and the world and gives a little back
     this.toRoom = this.gain(1); this.ride.connect(this.toRoom); this.some = this.gain(.9, this.toRoom); this.points.connect(this.some); this.rooms = {}; this.back = this.gain(1, this.wet); this.backAt = new Dial(this, this.back.gain, 1, .08); for (const k of ['street', 'woods', 'tunnel', 'barrel', 'bowl']) { const c = ctx.createConvolver(); c.normalize = false; const g = this.gain(0, this.back); c.connect(g); this.rooms[k] = {c, open: false, wet: new Dial(this, g.gain, 0, .15)}; }
   }
+  /** everything off: the band, the ride, the world and what still echoes. A short ramp, or it clicks. once: before anything was heard */
+  mute(off, once = false) { const g = this.trim.gain, v = off ? 0 : OUT; if (once) g.value = v; else g.setTargetAtTime(v, this.ctx.currentTime, .025); }
   level(v, tau) { this.loud.to(v, tau); this.lowAt.to(v, tau); this.backAt.to(v, tau); }
   gain(v, to) { const g = this.ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; }
   filter(type, f, q = .7, g = 0, to) { const b = this.ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = type === 'lowpass' || type === 'highpass' ? 20 * Math.log10(q) : q; b.gain.value = g; if (to) b.connect(to); return b; }

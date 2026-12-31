@@ -40,7 +40,7 @@ async function stepAside() {
 }
 const giveBack = async () => { for (const lock of held.splice(0)) if (parseInt(await readFile(lock, 'utf8').catch(() => '0')) === process.pid) await unlink(lock).catch(() => {}); };
 
-export async function withPage({width = 1440, height = 810, dpr = 1, show = false, args = [], log = true, alone = false} = {}, work) {
+export async function withPage({width = 1440, height = 810, dpr = 1, show = false, at = null, args = [], log = true, alone = false} = {}, work) {
   await takeTurn(alone); await stepAside().catch(() => {}); let browser;
   const stop = async code => { await browser?.close().catch(() => {}); await giveBack(); process.exit(code); };
   const onInt = () => stop(130); process.once('SIGINT', onInt); process.once('SIGTERM', onInt);
@@ -50,6 +50,7 @@ export async function withPage({width = 1440, height = 810, dpr = 1, show = fals
     page.on('pageerror', e => { errors.push(String(e.stack ?? e).slice(0, 1500)); if (log) console.log('PAGE ERROR', errors.at(-1)); });
     page.on('console', m => { if (m.type() === 'error' || (m.type() === 'warning' && /WebGPU|THREE|shader|WGSL/i.test(m.text()))) { errors.push(m.text().slice(0, 1500)); if (log) console.log(m.type(), errors.at(-1)); } });
     page.errors = errors;
+    if (show && at) { const c = await context.newCDPSession(page), {windowId} = await c.send('Browser.getWindowForTarget'); await c.send('Browser.setWindowBounds', {windowId, bounds: {left: at[0], top: at[1], width, height: height + 90}}); await c.detach(); await new Promise(r => setTimeout(r, 600)); }   // on which display: its corner in the arrangement of the displays
     return await work(page, browser);
   } finally { process.off('SIGINT', onInt); process.off('SIGTERM', onInt); await browser?.close().catch(() => {}); await giveBack(); }
 }

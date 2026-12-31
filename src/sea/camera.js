@@ -45,7 +45,7 @@ export class SeaCamera {
     if (e < 1 && f) {                                            // glide on an arc around the rider, not straight through
       const a0 = atan2(f.x, -f.z), r0 = hypot(f.x, f.z), bx = w.x - S.x, bz = w.z - S.z, a1 = atan2(bx, -bz), r1 = hypot(bx, bz), a = a0 + wrap(a1 - a0) * e, r = lerp(r0, r1, e); x = S.x + sin(a) * r; z = S.z - cos(a) * r; y = lerp(f.y + (M.part === 'sky' ? S.y - f.at : 0), w.y, e); yaw = f.yaw + wrap(w.yaw - f.yaw) * e; pitch = lerp(f.pitch, w.pitch, e); fov = lerp(f.fov, w.fov, e); }
     // the water never runs through the camera, except on purpose
-    if (M.part !== 'dive' && !M.fell && M.level) { const low = M.level(x, z) + .42; this.over = near(this.over ?? 0, max(0, low - y), low > y ? .10 : .6, dt); y += this.over; }
+    if (M.part !== 'dive' && !M.fell && M.level) { let low = M.level(x, z) + .42; if (M.part === 'quiet' && M.mode === 'over') for (const q of [1.2, 2.4, 3.6]) low = max(low, M.level(x - X3[0] * q, z - X3[1] * q) + .42);   /* he goes over the back and the wave rolls on through the place where the camera stands: it rises before the crest is there, or one is under water for a blink */ this.over = near(this.over ?? 0, max(0, low - y), low > y ? .10 : .6, dt); y += this.over; }
     // an upright phone sees only a third as far to the sides: there the rider stays in the middle half of the picture
     if (cam.aspect < 1 && !M.fell && M.part !== 'dive') { const at = atan2(S.x - x, z - S.z), edge = Math.atan(Math.tan(fov * R / 2) * cam.aspect * lerp(.5, .34, this.sits = near(this.sits ?? 0, M.part === 'sand' ? 1 : 0, .5, dt))), off = wrap(at - yaw); yaw += off - max(-edge, min(edge, off)); }
     this.idle = M.lean || M.sink || M.air ? 0 : this.idle + dt;

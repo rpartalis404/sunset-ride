@@ -12,6 +12,8 @@ export function ribbon(land, {before = 0, from = 0, to = land.n - 2, along = .5,
   return out;
 }
 /** the floor: 4 m squares, 2 m near the line, in tiles; `under(s)` = half the width that the ribbon covers. plain: from so many meters beside the line squares of 8 m (0: never), for the light version */
+/** how high the drawn floor lies at a place: between the corners of its squares, S meters wide, it is flat. On the crest of a hill that is lower than the true ground, elsewhere the same. A bush asks this: planted on the true ground it would hang in the air up there */
+export const drawnAt = (land, x, z, S = 4) => { const {T} = land, u = (x - T.x0) / S, v = (z - T.z0) / S, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, h = (p, q) => { const X = T.x0 + (i + p) * S, Z = T.z0 + (j + q) * S, e = land.near(X, Z); return land.at(e[0], e[1], X, Z, e[2]); }, l = h(0, 1), r = h(1, 0), k = a + b <= 1 ? h(0, 0) : h(1, 1); return a + b <= 1 ? k + a * (r - k) + b * (l - k) : k + (1 - a) * (l - k) + (1 - b) * (r - k); };
 export function floor(land, {reach = 126, fine = 15, tile = 256, plain = 0, under, from = 0, to = land.n, kind = () => [0, 0, 0, 0], press = .42, skip = null, sink = null}) {
   const {T} = land, S = 4, X0 = T.x0, Z0 = T.z0, W = T.nx, H = T.nz, state = new Uint8Array(W * H), out = [];
   // 0 nothing, 1 coarse, 2 fine

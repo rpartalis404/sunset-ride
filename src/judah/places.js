@@ -6,6 +6,7 @@ import {AT, uvOf} from './sign-list.js';
 import {Stage, H, pick, leaves, flax, roses, row, stringLights, pendant, globe, table, chair, stool, bike, hangingPlant} from './rooms.js';
 import {signOn, boardSign, goose, planks, film} from './fronts.js';
 import {shrub} from '../street/fronts.js';
+import {hydrant} from '../street/furniture.js';
 import {bench, tub, easel, crate} from './inside.js';
 import {JU, ISLAND, SHELTER, PARKLET, GARDEN, LOT, REST, BEACONS, CURB} from './where.js';
 export const UP = [0, 1, 0]; const WEST = [D3[0], 0, D3[1]], EAST = [-D3[0], 0, -D3[1]], NORTH = [N3[0], 0, N3[1]], SOUTH = [-N3[0], 0, -N3[1]], IRON = hex(0x2a2c2f), STEEL = hex(0x9da1a3), DARKGREEN = hex(0x33453c), CONC = hex(0xb4aea3), YELLOW = hex(0xd3a03a);
@@ -113,12 +114,12 @@ const can = (K, G, u, w) => { const S = free(K.d, G), y = G.lie(u, w); S.limb([u
 // a hoop to lock bicycles to: both lean against it, one from each side
 const rack = (K, G, u, w, bikes, seed) => { const S = free(K.d, G), y = G.lie(u, w), C = [0xb5432f, 0x2f7f86, 0x2b4a6b, 0xd3a03a, 0x4c7a4a, 0xcf6a4a, 0x7b4568, 0x6f9db5], L = [[-.44, -.1], [-.44, .70], [-.40, .82], [-.29, .90], [.29, .90], [.40, .82], [.44, .70], [.44, -.1]], c = [.30, .31, .315]; for (let k = 0; k < L.length - 1; k++) S.limb([u + L[k][0], y + L[k][1], w], [u + L[k + 1][0], y + L[k + 1][1], w], .031, .031, c, 7); for (const q of [-.44, .44]) S.limb([u + q, y - .02, w], [u + q, y + .025, w], .075, .070, shade(c, .8), 8); for (let k = 0; k < bikes; k++) bike(S, u + (k ? -.30 : .30), y, w + (k ? -.215 : .215), k ? Math.PI + .04 : .04, hex(C[(seed * 3 + k * 5) % 8]), seed + k * 2, -.185); };
 const paperBox = (K, G, u, w, c, name) => { const S = free(K.d, G), y = G.lie(u, w); for (const x of [-.13, .13]) S.box(u + x - .02, u + x + .02, y - .1, y + .3, w - .1, w + .1, IRON); S.box(u - .21, u + .21, y + .28, y + .96, w - .18, w + .19, c, true); S.put([[u - .21, y + .96, w + .19], [u + .21, y + .96, w + .19], [u + .21, y + 1.05, w - .18], [u - .21, y + 1.05, w - .18]], [0, 1, .3], shade(c, 1.15)); signOn(K, G, name, u, y + .60, w + .195, .85); S.box(u - .10, u + .10, y + .40, y + .44, w + .19, w + .22, STEEL); };
-const hydrant = (K, G, u, w, c) => { const S = free(K.d, G), y = G.lie(u, w), q = hex(0xd9d5ca); S.limb([u, y - .05, w], [u, y + .07, w], .17, .16, q, 8); S.limb([u, y + .07, w], [u, y + .52, w], .115, .115, q, 8); S.limb([u, y + .52, w], [u, y + .60, w], .15, .13, q, 8); S.limb([u, y + .60, w], [u, y + .74, w], .13, .04, c, 8); for (const s of [-1, 1]) S.limb([u, y + .40, w], [u + s * .2, y + .40, w], .055, .06, c, 6); S.limb([u, y + .36, w], [u, y + .36, w + .2], .07, .075, c, 6); };
+const plug = (K, G, u, w, c) => { const y = G.lie(u, w); hydrant(K.d, {P: (x, h, z) => G.P(u + x, y + h, w + z)}, 1, c); };   // the same as on Kirkham (street/furniture.js)
 export function sidewalks({land, kitAt}) {
   const go = (a, d, make) => { const G = stand(land, a, d, Math.sign(d)); make(kitAt(a, JU + d), G); }, C = [0x8f3f34, 0x3d6b6e, 0xb98a3c, 0x46566b].map(hex);
   for (const [a, d, n, s] of CURB.racks) go(a, d, (K, G) => rack(K, G, 0, 0, n, s));
   for (const [a, d, k, m] of CURB.papers) go(a, d, (K, G) => { for (let i = 0; i < k; i++) paperBox(K, G, i * .47, 0, C[(m + i) % 4], i % 2 ? 'paper2' : 'paper1'); });
-  for (const [a, d] of CURB.cans) go(a, d, (K, G) => can(K, G, 0, 0)); for (const [a, d, c] of CURB.hydrants) go(a, d, (K, G) => hydrant(K, G, 0, 0, hex(c)));
+  for (const [a, d] of CURB.cans) go(a, d, (K, G) => can(K, G, 0, 0)); for (const [a, d, c] of CURB.hydrants) go(a, d, (K, G) => plug(K, G, 0, 0, hex(c)));
   for (const [a, d, s] of CURB.tubs) go(a, d, (K, G) => tub(free(K.d, G), 0, 0, s, {r: .34, h: .52, tall: .7, bloom: s % 2 === 0}));
   for (const [a, d, l] of CURB.benches) go(a, d, (K, G) => bench(free(K.d, G), 0, 0, l, d < 0 ? H.pale : H.wood));
 }

@@ -3,7 +3,7 @@
 import './pages.css';
 import {seg, choose, cap, recap, hand} from './glyphs.js';
 import {PUBLIC} from '../shared/online.js';
-const WAYS = [['on', 'Continue', 'pause'], ['goto', 'Go to'], ['moves', 'Tricks and controls', 'tricks'], ['scores', 'High scores'], ['cards', 'Postcards'], ['log', 'Take a break'], ['next', 'Next ride'], ['home', 'Start screen']];
+const WAYS = [['on', 'Continue', 'pause'], ['goto', 'Landmarks'], ['moves', 'Tricks and controls', 'tricks'], ['scores', 'High scores'], ['cards', 'Postcards'], ['log', 'Take a break'], ['next', 'Next ride'], ['home', 'Start screen']];
 const SWITCH = [['fog', 'Fog'], ['tips', 'Tips'], ['names', 'Trick names'], ['score', 'Points'], ['calm', 'Calmer camera'], ['tap', 'Tap instead of hold'], ['share', 'Share rides and scores'], ['full', 'Full screen']], SIZES = [[1, 'A'], [1.25, 'A'], [1.5, 'A']];
 const HTML = `<div class="sheet"><div class="way"><header><p></p><h2></h2></header><nav>${WAYS.map(([id, words, key]) => `<button type="button" data-go="${id}"><span>${words}</span>${key ? cap(key, 'arrows') : ''}</button>`).join('')}</nav></div>
 <div class="glass set"><h3>Settings</h3><label data-item="music"><span>Music</span><input type="range" min="0" max="100" step="5" data-set="music"></label><label data-item="sound"><span>Sounds</span><input type="range" min="0" max="100" step="5" data-set="sound"></label>
@@ -15,12 +15,12 @@ export class Pause {
   constructor({memory, remember, apply, go}) {
     this.m = memory; this.save = remember; this.apply = apply; this.go = go; this.on = false; const e = this.el = document.createElement('div'); e.id = 'pause'; e.className = 'page'; e.innerHTML = HTML; e.setAttribute('role', 'dialog'); e.setAttribute('aria-label', 'Pause'); document.body.append(e);
     e.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.go) this.go(b.dataset.go); else if (b.dataset.v) { if (b.closest('[data-set=version]')) this.flip('version', b.dataset.v === 'light'); else { this.m.set.letters = +b.dataset.v; this.done(); } } else if (b.dataset.set) this.flip(b.dataset.set); });
-    e.addEventListener('input', ev => { const k = ev.target.dataset.set; if (k) { this.m.set[k] = ev.target.value / 80; this.done(); } });
+    e.addEventListener('input', ev => { const k = ev.target.dataset.set; if (k) { this.m.set[k] = ev.target.value / 80; this.m.set.mute = false; this.done(); } });   /* whoever moves a slider wants to hear it */
     e.addEventListener('pointermove', ev => { if (ev.pointerType === 'touch') return; const b = ev.target.closest('nav button, .set > *:not(h3)'), to = b?.querySelector('input') ?? b; if (to && document.activeElement !== to) to.focus({preventScroll: true}); }); document.addEventListener('fullscreenchange', () => this.show()); this.done(false);
   }
   done(keep = true) { const s = this.m.set; document.documentElement.style.setProperty('--letters', s.letters); this.apply(s); this.show(); if (keep) this.save(); }
   show() {
-    const s = this.m.set, q = k => this.el.querySelector(`[data-set=${k}]`); for (const k of ['music', 'sound']) { q(k).value = s[k] * 80; q(k).style.setProperty('--at', s[k] * .8); }
+    const s = this.m.set, q = k => this.el.querySelector(`[data-set=${k}]`); for (const k of ['music', 'sound']) { q(k).value = s[k] * 80; q(k).style.setProperty('--at', s[k] * .8); q(k).closest('label').classList.toggle('silent', !!s.mute); }
     for (const [k] of SWITCH) q(k).setAttribute('aria-checked', k === 'full' ? !!document.fullscreenElement : k === 'fog' ? !!this.fog : !!s[k]); q('full').classList.toggle('none', hand.now === 'touch' && !document.fullscreenEnabled); q('share').classList.toggle('none', !PUBLIC); q('fog').classList.toggle('none', hand.now !== 'touch' || this.fog === undefined);   /* a phone has no key for the fog, and an iPhone knows no full screen */ choose(q('letters').querySelector('.seg'), s.letters); choose(q('version').querySelector('.seg'), version()); this.el.querySelector('.later').classList.toggle('none', version() === got());
   }
   /** v: on or off; without it the other way round */

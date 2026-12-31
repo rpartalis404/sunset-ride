@@ -1,6 +1,6 @@
 // EVERYTHING YOU HEAR. The band (band.js, a copy of reference/band/band.js, never edited here) and all other sounds, which are made from noise and resonance in a worker (make.js), mixed in mix.js.
 //   const sound = new Sound(); (gets ready by itself while the page loads; with ?manual only on prepare() or wake()) sound.wake() inside the first key or click; await sound.place('street', evening); sound.begin(); sound.update(dt, w) once per picture; sound.finish() ends the tune early.
-//   sound.on (key M) switches only the band; sound.music and sound.effects are volumes 0..1 (.8 is how it was mixed).
+//   sound.on (key M) switches only the band; sound.muted everything (game/mute.js); sound.music and sound.effects are volumes 0..1 (.8 is how it was mixed).
 //   w (one object, always the same one): {place: 'street'|'park'|'sea', day: 0..4, ride, news, S, course, body, camera, hour, fog, still, paused, spots, wind}
 //     day   picks the tune the evening begins with; when it changes, the band fades over to it. After that one tune follows the other like on a record
 //     ride  the riding rules: s meters, d meters beside the line, v m/s, air, sink, lean, turn, mode, flow.felt; at sea those of surf-ride.js: part, p, high, curl, rs, rx, born, hollow, white, fell, out()
@@ -19,7 +19,7 @@ import {LIGHT, has} from '../shared/device.js';
 const {abs, min, max} = Math, NOW = () => performance.now();
 // what is made first, what can wait
 const FIRST = {street: ['pop', 'land', 'clack', 'rough', 'hum', 'grit', 'silk', 'catch', 'push', 'hall', 'street', 'wind', 'surf', 'scrape', 'iron', 'curb', 'step', 'shuff', 'slap', 'brush', 'stairs', 'sand', 'wood', 'roof', 'tin'], park: ['hop', 'thup', 'dirt', 'gravel', 'chips', 'bump', 'ticks', 'chain', 'knob', 'hall', 'woods', 'leaves', 'wind', 'brake', 'leaf', 'brush', 'stairs', 'sand', 'boards', 'tunnel', 'step', 'shuff', 'clack', 'slap', 'curb', 'wood', 'iron', 'roof', 'tin', 'scrape'], sea: ['surf', 'wind', 'hall', 'step', 'shuff', 'wade', 'foam', 'stroke', 'rush', 'crush', 'lap', 'plunge', 'under', 'bubbles', 'fan', 'breath', 'tube', 'barrel', 'slap', 'wings']},
-  THEN = ['raven', 'leaves', 'city', 'gull', 'wave', 'horn', 'drip', 'sparrow', 'crickets', 'rail', 'motor', 'mains', 'joint', 'gong', 'doors', 'car', 'voices', 'bark', 'owl', 'frog', 'parrots', 'bison', 'sealion', 'honk', 'oar', 'mill', 'chime', 'flutter', 'can', 'gulp', 'breath', 'flint', 'glow', 'tin', 'foil', 'bite'];
+  THEN = ['raven', 'leaves', 'city', 'gull', 'wave', 'horn', 'drip', 'sparrow', 'crickets', 'rail', 'motor', 'mains', 'joint', 'gong', 'doors', 'car', 'voices', 'bark', 'owl', 'frog', 'parrots', 'bison', 'sealion', 'honk', 'oar', 'mill', 'chime', 'flutter', 'can', 'gulp', 'breath', 'tin', 'foil', 'bite'];
 // what is heard only beyond the lake is made last of all
 const EAST = ['bowl', 'crowd', 'cheer', 'applause', 'clap', 'whistle', 'laugh', 'call', 'trickle', 'bamboo'];
 // the band's hall is 2.4 seconds of chance; the worker makes it, so that the page does not stop for it. On a stage the crowd has its say between two tunes (breath: seconds)
@@ -47,6 +47,8 @@ export class Sound {
   ready() { return new Promise(r => { const look = () => this.made && !this.raw.length && !this.jobs.length ? r(this) : setTimeout(look, 20); look(); }); }
   get on() { return this._on; } set on(v) { this._on = !!v; this._levels(); }
   get music() { return this._music; } set music(v) { this._music = clamp(v, 0, 1); this._levels(); }
+  /** everything off and on again, the volumes stay as they are (game/mute.js) */
+  get muted() { return !!this._muted; } set muted(v) { v = !!v; if (v === !!this._muted) return; this._muted = v; this.desk?.mute(v); }
   get effects() { return this._effects; } set effects(v) { this._effects = clamp(v, 0, 1); this._levels(); }
 
   /* ---------- getting ready: everything in small pieces, so that the picture never waits ---------- */
@@ -60,7 +62,7 @@ export class Sound {
   /** the shutter of a small camera: two soft ticks, a leaf spring between them */
   click() { const c = this.ctx, d = this.desk; if (!d || c.state !== 'running') return; if (!this.shut) { const R = 48000, b = this.shut = c.createBuffer(1, Math.round(R * .16), R), x = b.getChannelData(0); for (const [at, loud, f] of [[.001, 1, 1], [.062, .62, .78]]) for (let i = Math.round(at * R), t = 0; i < x.length; i++, t += 1 / R) x[i] += loud * (.55 * Math.sin(2 * Math.PI * 2350 * f * t) * Math.exp(-t / .0028) + .40 * Math.sin(2 * Math.PI * 940 * f * t) * Math.exp(-t / .0060) + .30 * (Math.random() * 2 - 1) * Math.exp(-t / .0032)) * Math.min(1, t / .0004); } const n = c.createBufferSource(); n.buffer = this.shut; n.connect(this.finger ??= d.gain(.20, d.effects)); n.start(); }
   _build(to) {
-    this.jobs.push(() => { this.desk = new Desk(this.ctx, to); this.desk.loud.v = this.desk.lowAt.v = -1; }, () => this._band(0), () => this._band(1), () => { this.wheels = new Wheels(this.desk); }, () => { this.world = new World(this.desk); this.world.band = this.band; this.circle = new Circle(this.desk, this.world, this.base); }, () => {
+    this.jobs.push(() => { this.desk = new Desk(this.ctx, to); this.desk.loud.v = this.desk.lowAt.v = -1; if (this._muted) this.desk.mute(true, true); }, () => this._band(0), () => this._band(1), () => { this.wheels = new Wheels(this.desk); }, () => { this.world = new World(this.desk); this.world.band = this.band; this.circle = new Circle(this.desk, this.world, this.base); }, () => {
       const d = this.desk, side = d.pan(0, d.music), box = d.filter('lowpass', 3000, .6, 0, side), deep = d.filter('peaking', 130, 1, 2.5, box); this.box = d.gain(0, deep); side.connect(d.toRoom); this.garage = {side: new Dial(d, side.pan, 0, .08, 0, .01), dull: new Dial(d, box.frequency, 3000, .1, .04), loud: new Dial(d, this.box.gain, 0, .1), x: 0, y: 0, z: 0}; this._levels(); }, () => {
       const d = this.desk, side = d.pan(0, d.music), lid = d.filter('lowpass', 11000, .5, 0, d.gain(.60, side)); lid.connect(d.gain(.36, d.music)); this.dune = {in: d.gain(.80, lid), side: new Dial(d, side.pan, 0, .15, 0, .01), dull: new Dial(d, lid.frequency, 11000, .15, .04)}; }, () => {
       // the stage in the stadium: two lids one on the other (from far away only the bass gets through), its place between left and right, and what the bowl of the stadium gives back

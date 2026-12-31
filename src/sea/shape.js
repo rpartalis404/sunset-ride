@@ -87,14 +87,27 @@ export const LINES = 85, K1 = 2 * Math.PI / LINES, PERIOD = 16;  // one line of 
 /** Open water: swell lines marching in, and chop sliding under them. The wave itself is one of these lines that stood up (`born`); the one behind it is the next wave */
 export function sea(x, s, t = now.t) {
   const far = (1 + (ease(-16, -58, x) - 1) * now.born) * ease(-900, -300, x), p = .5 + .5 * cos(x * K1 + .35 * sin(s * .012) * ease(0, -170, x));
-  return far * (p ** 3 * (1.15 + .4 * sin(s * .021 + x * .013)) - .25) + (1 - .8 * ease(16, 30, x) * now.born) * CHOP.reduce((h, [a, kx, ks, w]) => h + a * sin((x + now.flow) * kx + s * ks + t * w), 0);
+  return far * (p ** 3 * (1.15 + .4 * sin(s * .021 + x * .013)) - .25) + (1 - .8 * ease(16, 30, x) * now.born) * chop(x, s, t);
 }
+function chop(x, s, t) { let h = 0; for (let i = 0; i < CHOP.length; i++) { const q = CHOP[i]; h += q[0] * sin((x + now.flow) * q[1] + s * q[2] + t * q[3]); } return h; }
 export const run = u => 30 * (exp(2.6 * max(-u, 0)) - 1) - 14 * (exp(5.6 * max(u - 1, 0)) - 1);   // past its ends the profile stretches on: in to the beach, out to the horizon
 export const tall = (s, a) => now.high * (1 + .05 * sin(s * .047) + .03 * sin(s * .13 + 2)) * (1 - .9 * ease(20, 110, a));
 /** THE surface, in the wave's own frame */
 export function wave(s, u, t = now.t, c = curlAt(t)) {
   const a = ahead(s, c), [x, y, q] = cell(rowOf(squeeze(a)), u), h = tall(s, a), X = x * h + run(u);
   return [X, (y * h * now.born + sea(X, s, t) * (1 - .85 * now.born * ease(.03, .3, y))) * ease(...CALM, out(X, s)), s, q * h - run(u)];
+}
+/* the skin at u on the row that column() has chosen, into AT, leaving nothing behind */
+const AT = [0, 0]; function skin(u, s, t, h) {
+  const q = clampJ(u, 0, 1) * (NU - 1), i = Math.floor(q); weights(q - i, WX); let a = 0, b = 0; for (let m = 0; m < 4; m++) for (let n = 0; n < 4; n++) { const k = (ROWS[m] + clampJ(i + n - 1, 0, NU - 1)) * 4, w = WY[m] * WX[n]; a += TABLE[k] * w; b += TABLE[k + 1] * w; }
+  const x = a * h + run(u); AT[0] = x; AT[1] = (b * h * now.born + sea(x, s, t) * (1 - .85 * now.born * ease(.03, .3, b))) * ease(CALM[0], CALM[1], out(x, s));
+}
+/** how deep a place (in the wave's own frame) lies under the skin of the wave, in meters; minus: that far outside. The surfer's body asks this in every picture (rider/body-surf.js) */
+export function depth(x, y, s, t = now.t) {
+  const c = curlAt(t), a = ahead(s, c), h = tall(s, a); column(rowOf(squeeze(a))); let best = 1e9, u0 = 0;   // no inner function here: what it would keep between two calls is thrown away sixty times a second
+  for (let i = 0; i <= 20; i++) { skin(i * .05, s, t, h); const p = AT[0] - x, q = AT[1] - y, d = p * p + q * q; if (d < best) { best = d; u0 = i * .05; } }
+  for (let w = .025; w > .005; w /= 2) { const m = u0; for (let k = -1; k < 2; k += 2) { skin(m + k * w, s, t, h); const p = AT[0] - x, q = AT[1] - y, d = p * p + q * q; if (d < best) { best = d; u0 = m + k * w; } } }
+  skin(u0 - .006, s, t, h); const ax = AT[0], ay = AT[1]; skin(u0 + .006, s, t, h); const bx = AT[0], by = AT[1]; skin(u0, s, t, h); return Math.sqrt(best) * ((bx - ax) * (y - AT[1]) - (by - ay) * (x - AT[0]) > 0 ? 1 : -1);
 }
 /** Height of the water at x, for whoever swims, sits or flies there: outside the curl it is a plain function of x */
 export function level(x, s, t = now.t) {

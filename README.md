@@ -22,7 +22,7 @@ Pick skate, surf or bike, the rider and the sky, then press Space. Press Space a
 | Space or ↓ | hold to sink, let go to jump. Longer hold, higher jump |
 | Z X C V (or J K L I) | tricks in the air, other ones with an arrow held. Hold one as you land on an edge: that slide |
 | S | slower |
-| Mouse | look around, on every ride and on the log |
+| Mouse | hold the button and drag to look around, on every ride and on the log. A short click pauses. While it moves, a small button in the lower right corner turns all sound off and on |
 | Enter | take a picture (hold it for slow motion) |
 | F | sunset or fog |
 | T, M, Esc | list of tricks, music on or off, pause (also: go to a landmark, high scores, postcards, settings) |

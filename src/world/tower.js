@@ -1,6 +1,6 @@
 // SUTRO TOWER, after the measures in reference/map.md 5: three lattice legs that lean in to a waist and out again, five levels of cross beams, three masts, wires, red and white paint, red lights at dusk.
 import * as THREE from 'three/webgpu';
-import {attribute, varying, uniform, vec3, float, positionLocal, positionWorld, cameraPosition, mix, smoothstep, max, length, normalize, cross, abs, dot, sin} from 'three/tsl';
+import {attribute, varying, uniform, vec3, float, positionLocal, positionWorld, cameraPosition, mix, smoothstep, max, length, normalize, cross, abs, dot, sin, pow} from 'three/tsl';
 import {scene, nightU, clearTo, toView} from '../shared/sky.js';
 import {tU, pxU, lerp, ss, hex} from '../shared/base.js';
 import {LIGHT, has} from '../shared/device.js';
@@ -11,11 +11,12 @@ export const TOWER = {x: 3434.9, z: 416.7, y: 253.2, top: 297.8};
 const ORANGE = hex(0xb25c4e), WHITE = hex(0xf3efe8), GRAY = hex(0x9a9c9e), STRIPES = [46, 75, 109, 137, 160, 187, 212, 236], paint = y => { let i = 0; while (i < STRIPES.length && y > STRIPES[i]) i++; return i & 1 ? ORANGE : WHITE; };
 // every bar is a line with a width; the shader builds its four sides and never lets it get thinner than a pixel, so the tower does not flicker from the beach
 export function bars() { const A = [], B = [], C = [], Wd = [], K = [], I = []; const bar = (a, b, w, c, c2 = c) => { const i = Wd.length; for (const e of [0, 1]) for (let k = 0; k < 4; k++) { A.push(...a); B.push(...b); C.push(...(e ? c2 : c)); Wd.push(w); K.push(e, k); } for (let k = 0; k < 4; k++) { const p = i + k, q = i + (k + 1) % 4; I.push(p, p + 4, q, q, p + 4, q + 4); } }; return {A, B, C, Wd, K, I, bar}; }
-export function barMesh(o, name, M0 = new THREE.MeshStandardNodeMaterial({roughness: .8}), color = (paint, normal) => paint) {
+export function barMesh(o, name, M0 = new THREE.MeshStandardNodeMaterial({roughness: .8}), color = (paint, normal) => paint, thins = false) {
   const g = new THREE.BufferGeometry(), f = (v, n) => new THREE.Float32BufferAttribute(v, n), pos = new Float32Array(o.A.length); for (let i = 0; i < o.Wd.length; i++) { const e = o.K[i * 2]; for (let k = 0; k < 3; k++) pos[i * 3 + k] = e ? o.B[i * 3 + k] : o.A[i * 3 + k]; }
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('pa', f(o.A, 3)); g.setAttribute('pb', f(o.B, 3)); g.setAttribute('paint', f(o.C, 3)); g.setAttribute('wide', f(o.Wd, 1)); g.setAttribute('corner', f(o.K, 2)); g.setIndex(o.I); g.computeBoundingSphere();
   const a = attribute('pa', 'vec3'), b = attribute('pb', 'vec3'), dir = normalize(b.sub(a)), k = attribute('corner', 'vec2').y, ref = mix(vec3(0, 1, 0), vec3(1, 0, 0), smoothstep(.9, .95, abs(dir.y))), u = normalize(cross(dir, ref)), v = normalize(cross(dir, u)), ang = k.mul(Math.PI / 2).add(Math.PI / 4), out = u.mul(ang.cos()).add(v.mul(ang.sin())), wide = attribute('wide', 'float'), thin = max(wide, length(positionLocal.sub(cameraPosition)).mul(pxU).mul(.85));
-  M0.positionNode = positionLocal.add(out.mul(thin.mul(.7071))); const N = varying(out); if (M0.lights) M0.normalNode = toView(normalize(N)); M0.colorNode = color(varying(attribute('paint', 'vec3')), normalize(N)); const m = new THREE.Mesh(g, M0); m.name = name; m.userData = {noAO: true}; scene.add(m); return m;
+  M0.positionNode = positionLocal.add(out.mul(thin.mul(.7071))); const N = varying(out); if (M0.lights) M0.normalNode = toView(normalize(N)); M0.colorNode = color(varying(attribute('paint', 'vec3')), normalize(N)); if (thins) { M0.transparent = true; M0.depthWrite = false; M0.opacityNode = varying(pow(wide.div(thin).clamp(0, 1), .55)); }   /* thins: what is much thinner than a point of the picture is drawn a point wide, but only as strong as it would show: a hundred ropes side by side stay a veil and do not become a wall */
+  const m = new THREE.Mesh(g, M0); m.name = name; m.userData = {noAO: true}; scene.add(m); return m;
 }
 export function sutroTower() {
   const o = bars(), at = (r, a, y) => [TOWER.x + Math.cos(a) * r, TOWER.y + y, TOWER.z + Math.sin(a) * r], ANG = [Math.PI, Math.PI - 2.0944, Math.PI + 2.0944];   // one leg points west

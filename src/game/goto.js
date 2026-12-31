@@ -1,12 +1,12 @@
-// GO TO: every landmark of the three rides as a small picture, in the order one meets them. Left and right along a ride, up and down between the rides, Enter: the picture melts and one rides on right there.
+// LANDMARKS: every landmark of the three rides as a small picture, in the order one meets them. Left and right along a ride, up and down between the rides, Enter: the picture melts and one rides on right there.
 //   const goto = new Goto({leave, go})     goto.open(id of where one is)     goto.key(code) -> true     goto.on
 import './pages.css';
 import {LANDMARKS} from '../rules/landmarks.js';
 import {cap, icon, recap, hand} from './glyphs.js';
 export class Goto {
   constructor({leave = () => {}, go = () => {}} = {}) {
-    this.on = false; this.leave = leave; this.go = go; this.row = 0; this.at = LANDMARKS.map(() => 0); const e = this.el = document.createElement('div'); e.id = 'goto'; e.className = 'page'; e.setAttribute('role', 'dialog'); e.setAttribute('aria-label', 'Go to a landmark');
-    e.innerHTML = `<div class="sheet"><header><h2>Go to</h2><button type="button" class="leave" tabindex="-1">Back${cap('pause', 'arrows')}</button></header>${LANDMARKS.map((r, i) => `<section data-row="${i}"><h3>${icon(r.icon)}${r.name}</h3><div class="strip">${r.list.map((m, k) => `<button type="button" data-k="${k}"><img alt="" loading="lazy" data-src="./marks/${m.id}.jpg"><span>${m.name}</span></button>`).join('')}</div></section>`).join('')}</div>`; document.body.append(e);
+    this.on = false; this.leave = leave; this.go = go; this.row = 0; this.at = LANDMARKS.map(() => 0); const e = this.el = document.createElement('div'); e.id = 'goto'; e.className = 'page'; e.setAttribute('role', 'dialog'); e.setAttribute('aria-label', 'Landmarks');
+    e.innerHTML = `<div class="sheet"><header><h2>Landmarks</h2><button type="button" class="leave" tabindex="-1">Back${cap('pause', 'arrows')}</button></header>${LANDMARKS.map((r, i) => `<section data-row="${i}"><h3>${icon(r.icon)}${r.name}</h3><div class="strip">${r.list.map((m, k) => `<button type="button" data-k="${k}"><img alt="" loading="lazy" data-src="./marks/${m.id}.jpg"><span>${m.name}</span></button>`).join('')}</div></section>`).join('')}</div>`; document.body.append(e);
     e.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; if (b.classList.contains('leave')) return this.close(); this.pick(+b.closest('section').dataset.row, +b.dataset.k); });
     e.addEventListener('pointermove', ev => { if (ev.pointerType === 'touch') return; const b = ev.target.closest('.strip button'); if (b && document.activeElement !== b) { this.row = +b.closest('section').dataset.row; this.at[this.row] = +b.dataset.k; b.focus({preventScroll: true}); } });
     for (const i of e.querySelectorAll('img')) i.addEventListener('error', () => i.classList.add('none'));
