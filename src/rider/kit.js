@@ -4,6 +4,7 @@
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import {Skin, RING} from './skin.js';
+import {LIGHT} from '../shared/device.js';
 const { attribute, float, vec2, vec3, mix, smoothstep: ss, clamp: sat, select, texture, positionView, positionViewDirection, normalView, specularColor, specularColorBlended, specularF90, diffuseColor, metalness } = TSL;
 
 // ---------- small math. The first group is for building and may create things
@@ -126,9 +127,12 @@ export function kitMaterial({ rim = vec3(1, .72, .62), shadow } = {}) {
   // mat.z picks the detail: > 1 knitted ribs per turn, .1 to .5 soft cloth folds, -1 his face, -2 hers, -3 hair (color runs into color2 by aux.z, 0 to 1). mat.y below zero: a coral band that wide runs along the edge of the second color
   const ph = aux.x.mul(k.z).mul(TAU), rib = ph.sin().mul(select(k.z.greaterThan(1), ss(2.2, .7, ph.fwidth()), 0)), w = aux.xy.mul(vec2(1, 1.1)).add(vec2(aux.y.mul(.5), 0));
   const fold = noise(w).a.sub(noise(w.add(vec2(.021, .017))).a).abs().mul(select(k.z.greaterThan(.1).and(k.z.lessThan(1)), k.z.mul(.05), 0));
+  // cloth that hangs and gathers: a few broad valleys at a slant, and short level ones where it piles up: at both ends of a sleeve or a leg, in the elbow, the knee, the waist. Their hollows lie in their own shade. (Not in the light version: on a phone nobody sees them)
+  let drape = float(0), hollow = float(0); if (!LIGHT) { const soft = select(k.z.greaterThan(.1).and(k.z.lessThan(1)), 1, 0), U = aux.x, W = aux.y, dip = (x, s) => { const q = x.sin(); return float(s).div(q.mul(q).add(s)).sub(s / (1 + s)); }, wob = noise(vec2(U.mul(.8), W.mul(.7))).a.sub(.5).mul(2.4).add(noise(vec2(U.mul(1.9).add(.3), W.mul(1.6))).r.sub(.5).mul(.9)), ends = ss(.26, .05, W).max(ss(.76, .97, W)).max(ss(.13, .02, W.sub(.5).abs()).mul(.8));
+    const hang = dip(U.mul(TAU * 1.5).add(W.mul(6)).add(wob), .42).mul(noise(vec2(U.mul(.7).add(.6), W.mul(.6))).a.mul(1.9).sub(.45).clamp(0, 1)).toVar(), pile = dip(W.mul(24).add(U.mul(TAU).sin().mul(1.3)).add(wob), .40).mul(ends).mul(noise(vec2(U.mul(1.6), W.add(.2))).r.mul(2).sub(.45).clamp(0, 1)).toVar(); drape = hang.mul(-.0148).add(pile.mul(-.0104)).mul(soft); hollow = hang.mul(.26).add(pile.mul(.24)).mul(soft); }
   const one = attribute('color', 'vec3'), two = attribute('color2', 'vec3'), comb = noise(vec2(aux.x, aux.y.mul(.16))), strand = comb.g.sub(.5).add(comb.b.sub(.5).mul(.7)).mul(.72), cloth = mix(one, two, select(face, 0, edge(aux.z)));
-  const c = select(hair, mix(one, two, aux.z.add(strand.mul(1.1)).clamp(0, 1)).mul(strand.mul(1.5).add(1).max(.25)), mix(cloth, vec3(.76, .135, .062), edge(aux.z.add(k.y.negate().max(0)).min(aux.z.negate())).mul(select(k.y.lessThan(-1e-4), 1, 0)))).mul(rib.mul(.1).add(1)).mul(attribute('crease', 'float').mul(.55).oneMinus());
-  m.colorNode = select(face, facePaint(c, aux, select(k.z.lessThan(-1.5), 1, 0)), c).mul(inkU.mul(-.93).add(1)); m.roughnessNode = k.x; m.metalnessNode = k.y.max(0); m.normalNode = bumped(rib.mul(.0011).add(fold).add(select(hair, strand.mul(.0016), 0)));
+  const c = select(hair, mix(one, two, aux.z.add(strand.mul(1.1)).clamp(0, 1)).mul(strand.mul(1.5).add(1).max(.25)), mix(cloth, vec3(.76, .135, .062), edge(aux.z.add(k.y.negate().max(0)).min(aux.z.negate())).mul(select(k.y.lessThan(-1e-4), 1, 0)))).mul(rib.mul(.1).add(1)).mul(attribute('crease', 'float').mul(.55).oneMinus()).mul(hollow.oneMinus());
+  m.colorNode = select(face, facePaint(c, aux, select(k.z.lessThan(-1.5), 1, 0)), c).mul(inkU.mul(-.93).add(1)); m.roughnessNode = k.x; m.metalnessNode = k.y.max(0); m.normalNode = bumped(rib.mul(.0011).add(fold).add(drape).add(select(hair, strand.mul(.0016), 0)));
   if (shadow) m.receivedShadowNode = shadow;
   // the soft bloom of cloth fibers at grazing angles: it wraps the figure in the light of the low sun. Never thinner than a pixel, or it would break up into dots
   const turned = normalView.dot(positionViewDirection).abs(), away = turned.max(turned.fwidth().mul(.6)).min(1).oneMinus(); m.emissiveNode = mix(m.colorNode, vec3(.62, .50, .42), .30).mul(rim).mul(away.pow(2.4)).mul(k.w.mul(1.25)).mul(inkU.mul(-.45).add(1));

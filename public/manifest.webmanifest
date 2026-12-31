@@ -2,6 +2,8 @@
   "name": "Sunset Ride",
   "short_name": "Sunset Ride",
   "description": "Skate, surf and bike through the real Outer Sunset, San Francisco, always at sunset or in the fog.",
+  "lang": "en",
+  "categories": ["games"],
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

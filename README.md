@@ -65,7 +65,7 @@ npm run build
 
 Then double-click `Play.command` on a Mac: the game opens in Chrome, and a small Terminal window stays open while you play. Close that window to stop. On any other computer `npm run preview` does the same. `npm run dev` is for working on the code. On your own computer nothing is sent anywhere: settings, postcards and high scores stay in your browser.
 
-**What the public page tells its server** (`src/shared/online.js`): it counts visits (Cloudflare Web Analytics, which does not collect visitors' personal data) and rides: which ride, rider and sky, how far, how long, how many points, what kind of device, how the start went. No names, no addresses, nothing that recognizes a person the next time. *Share rides and scores* in the settings turns the counting of rides off. Whoever finishes a ride can put a name on the shared list of high scores; it shows what they type and nothing else, and they can take it off again. The server is small, has a database of its own and lies in the same repository (`server/`).
+**What the public page tells its server** (`src/shared/online.js`): it counts visits and the name of the site somebody came from (Cloudflare Web Analytics, which does not collect visitors' personal data) and rides: which ride, rider and sky, how far, how long, how many points, what kind of device, how the start went. No names, no addresses, nothing that recognizes a person the next time. *Share rides and scores* in the settings turns the counting of rides off. Whoever finishes a ride can put a name on the shared list of high scores; it shows what they type and nothing else, and they can take it off again. The server is small, has a database of its own and lies in the same repository (`server/`).
 
 ## How it is made
 

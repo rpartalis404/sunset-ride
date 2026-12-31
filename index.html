@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sunset Ride: skate, surf and bike San Francisco</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='s' x2='0' y2='1'%3E%3Cstop stop-color='%237f69ad'/%3E%3Cstop offset='.62' stop-color='%23f28f58'/%3E%3C/linearGradient%3E%3CclipPath id='r'%3E%3Crect width='32' height='32' rx='7.5'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg clip-path='url(%23r)'%3E%3Crect width='32' height='32' fill='url(%23s)'/%3E%3Ccircle cx='16' cy='18.5' r='7.2' fill='%23ffe7a8'/%3E%3Crect y='20' width='32' height='12' fill='%23234657'/%3E%3Cpath d='M9.5 23.6h13M12 26.8h8M14 29.8h4' stroke='%23ffb670' stroke-width='1.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="./favicon.ico" sizes="48x48">
+<link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
 <meta name="description" content="Skate from Sutro Tower down to the ocean, surf Ocean Beach, ride a mountain bike through Golden Gate Park to a concert. A calm game of the real Outer Sunset in San Francisco, at sunset or in the fog.">
 <meta name="theme-color" content="#e9a06a">
 <link rel="manifest" href="./manifest.webmanifest">
@@ -13,7 +14,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Sunset Ride">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta property="og:title" content="Sunset Ride">
+<meta property="og:title" content="Sunset Ride: skate, surf and bike San Francisco">
+<meta property="og:site_name" content="Sunset Ride">
+<meta property="og:locale" content="en_US">
 <meta property="og:type" content="website">
 <meta property="og:description" content="Skate, surf and bike through the real Outer Sunset, San Francisco, always at sunset or in the fog. Free, in the browser.">
 <meta property="og:url" content="https://sunsetride.online/">
@@ -23,6 +26,8 @@
 <meta property="og:image:alt" content="Sutro Tower at sunset, the city below it and the Pacific behind.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://sunsetride.online/">
+<!-- what this page is, for search engines and assistants: they often mix it up with an old arcade game -->
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": ["VideoGame", "WebApplication"], "name": "Sunset Ride", "alternateName": "Sunset Ride: skate, surf and bike San Francisco", "description": "A calm, free browser game about the Outer Sunset in San Francisco: skate from Sutro Tower to the ocean, surf Ocean Beach, ride a mountain bike through Golden Gate Park. Always at sunset or in the fog.", "disambiguatingDescription": "A browser game of 2026 about a neighborhood of San Francisco; not the arcade game Sunset Riders of 1991.", "url": "https://sunsetride.online/", "image": "https://sunsetride.online/share.jpg", "datePublished": "2026-12-26", "inLanguage": "en", "genre": ["Skateboarding", "Surfing", "Mountain biking"], "gamePlatform": "Web browser", "applicationCategory": "GameApplication", "operatingSystem": "Any", "playMode": "https://schema.org/SinglePlayer", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Rory Partalis"}, "license": "https://opensource.org/license/mit", "sameAs": "https://github.com/rpartalis404/sunset-ride", "contentLocation": {"@type": "Place", "name": "Outer Sunset, San Francisco, California"}}</script>
 <link rel="preload" href="./fonts/overpass-700.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 /* only what the first picture needs. Menus, tips and pages: src/game/pages.css */
@@ -74,6 +79,7 @@ em.long { font-style: normal; }   /* the part of a line a small phone leaves out
 <div id="shade"></div>
 <div id="words" class="loading">
 <div id="title" class="on"><h1>Sunset Ride</h1><p class="when"><button type="button" id="evening" data-row="evening" tabindex="-1"></button><span>Outer Sunset<em class="long">, San Francisco</em></span></p><div id="under"><div id="load" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="lane"><div class="plate"><span class="sign"><span class="roll"><b>5TH AVE</b><b>6TH AVE</b><b>7TH AVE</b><b>8TH AVE</b><b>9TH AVE</b><b>10TH AVE</b><b>11TH AVE</b><b>12TH AVE</b><b>FUNSTON AVE</b><b>14TH AVE</b><b>15TH AVE</b><b>16TH AVE</b><b>17TH AVE</b><b>18TH AVE</b><b>19TH AVE</b><b>20TH AVE</b><b>21ST AVE</b><b>22ND AVE</b><b>23RD AVE</b><b>24TH AVE</b><b>25TH AVE</b><b>26TH AVE</b><b>27TH AVE</b><b>28TH AVE</b><b>29TH AVE</b><b>30TH AVE</b><b>31ST AVE</b><b>32ND AVE</b><b>33RD AVE</b><b>34TH AVE</b><b>35TH AVE</b><b>36TH AVE</b><b>37TH AVE</b><b>38TH AVE</b><b>39TH AVE</b><b>40TH AVE</b><b>41ST AVE</b><b>42ND AVE</b><b>43RD AVE</b><b>44TH AVE</b><b>45TH AVE</b><b>46TH AVE</b><b>47TH AVE</b><b>48TH AVE</b></span></span></div></div><div class="track"><i></i></div><p class="ends"><span>Sutro Tower</span><span>Ocean Beach</span></p></div><div id="start"></div></div></div>
+<noscript><div style="position: absolute; inset: 0; opacity: 1; overflow: auto; padding: 10vh 12vw; background: rgba(38, 20, 27, .95); font: 500 18px/1.55 var(--ui); pointer-events: auto"><p style="margin: 0 0 1em; max-width: 42em">Sunset Ride is a free, calm browser game about the Outer Sunset, a neighborhood of San Francisco. You skate from Sutro Tower down Kirkham and Judah Street to the ocean, surf Ocean Beach, and ride a mountain bike up through Golden Gate Park to a concert at Kezar Stadium, always at sunset or in the fog. The streets, the hills and the houses follow open maps of the city. There is no clock and no way to lose, and nothing to download or sign up for. It runs on computers, tablets and phones.</p><p>To play, please turn on JavaScript. The code is open: <a href="https://github.com/rpartalis404/sunset-ride" style="color: inherit">github.com/rpartalis404/sunset-ride</a></p></div></noscript>
 <div id="line"></div>
 <div id="cross"><span class="sign"></span></div>
 <div id="tip"><p><i class="tick"></i><span></span></p><i class="bar"></i></div>
